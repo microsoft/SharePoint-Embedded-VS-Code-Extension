@@ -22,7 +22,7 @@ import type { DownloadSource } from '../../services/StorageExplorer/FileDownload
 import { saveDownloadedFile } from '../../services/StorageExplorer/saveDownloadedFile';
 import { evaluateExternalUrl } from '../../services/StorageExplorer/externalUrlPolicy';
 import { escapeHtmlAttribute, sanitizeCspSource, serializeJsonForHtml } from '../../services/StorageExplorer/htmlEncoding';
-import { SerializedError, StorageExplorerPanelState, StorageExplorerReadiness } from '../../services/StorageExplorer/protocol';
+import { NavigateToContainerMessage, SerializedError, StorageExplorerPanelState, StorageExplorerReadiness } from '../../services/StorageExplorer/protocol';
 
 /**
  * Generate a CSP script nonce.
@@ -50,7 +50,7 @@ interface IncomingMessage {
 }
 
 /** Commands the host is willing to act on. Anything else is dropped. */
-const KNOWN_COMMANDS = ['rpc/request', 'exportHar', 'openExternal', 'grantPermissions'];
+const KNOWN_COMMANDS = ['rpc/request', 'exportHar', 'openExternal', 'grantPermissions', 'storageExplorerReady'];
 
 /** Upper bound on an exported HAR. Large captures are legitimate; unbounded ones are not. */
 const MAX_HAR_LENGTH = 32 * 1024 * 1024;
@@ -84,11 +84,14 @@ export class StorageExplorerPanel {
     private readonly _panel: vscode.WebviewPanel;
     private readonly _registrationId: string;
     private readonly _containerTypeId: string;
+    private readonly _tenantId: string | undefined;
     private readonly _readiness: StorageExplorerReadiness;
     private readonly _api: StorageExplorerApi;
     private _previewGeneration = 0;
     private readonly _disposables: vscode.Disposable[] = [];
     private _isDisposed = false;
+    private _webviewReady = false;
+    private _pendingNavigation: NavigateToContainerMessage | undefined;
     /** In-flight permission prompt, so a burst of failed calls raises a single dialog. */
     private _permissionPrompt: Promise<void> | undefined;
     /** Last grant logged, so the per-operation read reports changes instead of every call. */
@@ -113,6 +116,7 @@ export class StorageExplorerPanel {
         this._panel = panel;
         this._registrationId = registrationId;
         this._containerTypeId = state.containerTypeId;
+        this._tenantId = AuthenticationState.getCurrentAccountSync()?.tenantId;
         this._readiness = state.readiness;
         this._grantMatchedTree = state.readiness === 'ready' ? true
             : state.readiness === 'missingPermissions' ? false
@@ -167,6 +171,13 @@ export class StorageExplorerPanel {
         ext.outputChannel.debug(`[StorageExplorerPanel] received message: command=${command}`);
 
         switch (command) {
+            case 'storageExplorerReady':
+                this._webviewReady = true;
+                if (this._pendingNavigation) {
+                    this._post(this._pendingNavigation);
+                    this._pendingNavigation = undefined;
+                }
+                return;
             case 'rpc/request':
                 await this._handleRpcRequest(message);
                 return;
@@ -459,7 +470,8 @@ export class StorageExplorerPanel {
     public static async open(
         containerType: ContainerType,
         registration: ContainerTypeRegistration | null,
-        readiness: StorageExplorerReadiness = 'ready'
+        readiness: StorageExplorerReadiness = 'ready',
+        containerId?: string
     ): Promise<void> {
         // Blocked container types have no registration to key on, so the container type id
         // keys the panel instead. Either way one panel exists per container type.
@@ -473,8 +485,17 @@ export class StorageExplorerPanel {
                 ? undefined
                 : StorageExplorerPanel._panels.get(unregisteredKey));
         if (existing) {
-            if (existing._registrationId === registrationId && existing._readiness === readiness) {
+            if (existing._registrationId === registrationId && existing._readiness === readiness
+                && existing._tenantId === AuthenticationState.getCurrentAccountSync()?.tenantId) {
                 existing._panel.reveal();
+                if (containerId) {
+                    const message: NavigateToContainerMessage = { command: 'navigateToContainer', containerId };
+                    if (existing._webviewReady) {
+                        existing._post(message);
+                    } else {
+                        existing._pendingNavigation = message;
+                    }
+                }
                 return;
             }
             // The onboarding surface it is showing no longer describes this container type
@@ -505,6 +526,7 @@ export class StorageExplorerPanel {
             tenantDomain: AuthenticationState.getCurrentAccountSync()?.domain ?? 'local tenant',
             containerTypeId: containerType.id,
             registrationId: registration?.id ?? '',
+            initialContainerId: containerId,
             readiness,
             // Scope names only, so the onboarding surface can name the grant it is waiting on.
             requiredScopes: readiness === 'missingPermissions'

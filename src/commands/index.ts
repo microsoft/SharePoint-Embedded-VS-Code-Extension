@@ -52,6 +52,7 @@ import { AddExtensionPermissions as _AddExtensionPermissions } from './GuestApps
 import { CopyRecycledContainerId as _CopyRecycledContainerId } from './RecycledContainer/CopyContainerId';
 import { EditGuestAppPermissions as _EditGuestAppPermissions } from './GuestApps/EditGuestAppPermissions';
 import { RemoveGuestApp as _RemoveGuestApp } from './GuestApps/RemoveGuestApp';
+import { OpenSharePointAdminCenter as _OpenSharePointAdminCenter, OpenSharePointSite as _OpenSharePointSite } from './Tenant/OpenSharePointLinks';
 
 export namespace Commands {
   export const SignIn = _SignIn;
@@ -72,6 +73,8 @@ export namespace Commands {
   export const CopySubscriptionId = _CopySubscriptionId;
   export const ViewContainerTypeProperties = _ViewContainerTypeProperties;
   export const BrowseGraphExplorer = _BrowseGraphExplorer;
+  export const OpenSharePointAdminCenter = _OpenSharePointAdminCenter;
+  export const OpenSharePointSite = _OpenSharePointSite;
   export const OpenStorageExplorer = _OpenStorageExplorer;
   export const RegisterOnLocalTenant = _RegisterOnLocalTenant;
   export const GrantExtensionAppPermissions = _GrantExtensionAppPermissions;

@@ -183,6 +183,17 @@ export const passwordCredentialSchema = z.object({
     startDateTime: z.string().nullish()
 });
 
+export const addPasswordRequestSchema = z.object({
+    passwordCredential: z.object({
+        displayName: z.string().min(1),
+        endDateTime: z.string().datetime()
+    })
+});
+
+export const addPasswordResponseSchema = passwordCredentialSchema.extend({
+    secretText: z.string().min(1)
+});
+
 /**
  * Public client application schema
  */

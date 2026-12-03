@@ -8,6 +8,8 @@ import type {
     MissingExtensionPermissionsCode,
     StorageExplorerOperation,
     StorageExplorerReadiness,
+    StorageExplorerPanelState,
+    StorageExplorerReadyMessage,
 } from '../api/protocol';
 
 /** Stable key for a collection scope, so continuations are tracked per view. */
@@ -86,13 +88,8 @@ function sizeToBytes(item: StorageItem): number {    if (typeof item.sizeBytes =
 // Window state injected by StorageExplorerPanel._buildHtml
 declare global {
     interface Window {
-        __STORAGE_EXPLORER_STATE__?: {
-            appName: string;
-            tenantDomain: string;
-            containerTypeId: string;
-            registrationId: string;
+        __STORAGE_EXPLORER_STATE__?: Omit<StorageExplorerPanelState, 'readiness'> & {
             readiness?: StorageExplorerReadiness;
-            requiredScopes?: string[];
         };
     }
 }
@@ -290,6 +287,9 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
     // cannot briefly expose an empty/onboarding state before the request begins.
     const [isLoading, setIsLoading] = useState(true);
     const [loadError, setLoadError] = useState<LoadFailure | null>(null);
+    const [containerTarget, setContainerTarget] = useState<{ id: string } | null>(
+        () => panelState.initialContainerId ? { id: panelState.initialContainerId } : null,
+    );
     // True while the host is showing the extension-app grant prompt on our behalf.
     const [isGrantingPermissions, setIsGrantingPermissions] = useState(false);
     const [authorizationSnapshot, setAuthorizationSnapshot] = useState<AuthorizationSnapshot | null>(null);
@@ -558,6 +558,16 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [viewMode.kind]);
 
+    useEffect(() => {
+        const unsubscribe = onExtensionMessage('navigateToContainer', message => {
+            if (typeof message.containerId === 'string' && message.containerId.length > 0) {
+                setContainerTarget({ id: message.containerId });
+            }
+        });
+        postToExtension({ command: 'storageExplorerReady' } satisfies StorageExplorerReadyMessage);
+        return unsubscribe;
+    }, []);
+
     /**
      * The previous `lastId`, so we can tell "navigated back out of a folder" from "mounted at
      * the root". Both see `lastId === null`, but only the former should cancel a load — on
@@ -568,13 +578,15 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
 
     // Load drive children whenever we navigate into a container or subfolder
     useEffect(() => {
-        if (viewMode.kind !== 'normal') return;
+        if (viewMode.kind !== 'normal' || containerTarget) return;
         const cameFromFolder = prevLastIdRef.current !== null;
         prevLastIdRef.current = lastId;
         if (lastId === null) {
-            // Back at the root list, which is already cached, so no load runs here. Drop any
-            // error left behind by the folder we came from — it does not describe this view.
-            if (cameFromFolder) { cancelLoad(); }
+            // A linked container can open before the root listing is cached.
+            if (cameFromFolder) {
+                if (rootItems.length === 0) { loadCurrentView(viewMode); }
+                else { cancelLoad(); }
+            }
             return;
         }
         const driveId = path[1]?.id;
@@ -582,7 +594,35 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
         const itemId = lastId !== driveId ? lastId : undefined;
         loadDriveItems(driveId, itemId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [lastId]);
+    }, [lastId, containerTarget]);
+
+    useEffect(() => {
+        if (!containerTarget || !isReady) { return; }
+        let active = true;
+        const isCurrent = beginLoad();
+        apiRef.current!.containers.get(containerTarget.id)
+            .then(container => {
+                if (!active || !isCurrent()) { return; }
+                if (!container) { throw new Error('Container not found or you do not have access.'); }
+                setPath([
+                    { label: panelState.appName, id: null },
+                    { label: container.name, id: container.id },
+                ]);
+                setSelectedItem(null);
+                setSelectedIds(new Set());
+                setFilterText('');
+                setContainerTarget(null);
+            })
+            .catch(error => {
+                if (!active || !isCurrent()) { return; }
+                setLoadError(toLoadFailure(error));
+                setIsLoading(false);
+                if (error?.code === MISSING_EXTENSION_PERMISSIONS_CODE) { void refreshAuthorization(); }
+            });
+        return () => { active = false; };
+    // panelState is injected once; navigation uses the scoped host API, not the container list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [containerTarget, isReady, beginLoad, refreshAuthorization]);
 
     // Load container recycle bin items when navigating into one
     useEffect(() => {
@@ -608,6 +648,10 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
 
     const refresh = useCallback(() => {
         void refreshAuthorization();
+        if (containerTarget) {
+            setContainerTarget({ ...containerTarget });
+            return;
+        }
         if (viewMode.kind !== 'normal' || lastId === null) {
             loadCurrentView(viewMode);
             return;
@@ -616,7 +660,7 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
         if (!driveId) { loadCurrentView(viewMode); return; }
         const itemId = lastId !== driveId ? lastId : undefined;
         loadDriveItems(driveId, itemId);
-    }, [loadCurrentView, loadDriveItems, refreshAuthorization, viewMode, lastId, path]);
+    }, [loadCurrentView, loadDriveItems, refreshAuthorization, viewMode, lastId, path, containerTarget]);
 
     /**
      * Ask the host to raise the extension-app grant prompt.
@@ -907,6 +951,7 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
     function navigate(item: StorageItem) {
         if (item.kind === 'file') return;
         if (viewMode.kind !== 'normal') return;
+        setContainerTarget(null);
         // Effects issue the request after this render; mark the destination busy first so stale
         // rows or an empty state cannot flash while navigation is being committed.
         setIsLoading(true);
@@ -916,6 +961,11 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
     }
 
     function navigateToBreadcrumb(index: number) {
+        if (containerTarget) {
+            cancelLoad();
+            if (index === 0) { loadCurrentView({ kind: 'normal' }); }
+        }
+        setContainerTarget(null);
         // Normal-view root data is already cached. Every other breadcrumb transition changes
         // scope or view mode and therefore starts a listing request in an effect.
         if (index > 0 || viewMode.kind !== 'normal') {
@@ -927,6 +977,7 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
     }
 
     function navigateToDeletedContainers() {
+        setContainerTarget(null);
         setIsLoading(true);
         setPath([path[0], { label: 'Deleted containers', id: '__deleted_containers' }]);
         setSelectedItem(null);
@@ -934,6 +985,7 @@ export function StorageExplorerProvider({ children }: { children: React.ReactNod
     }
 
     function navigateToContainerRecycleBin(containerId: string, containerName: string) {
+        setContainerTarget(null);
         setIsLoading(true);
         setPath([path[0], { label: containerName, id: containerId }, { label: 'Recycle bin', id: '__recyclebin__' }]);
         setSelectedItem(null);

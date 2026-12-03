@@ -6,7 +6,7 @@
     "type": "git",
     "url": "https://github.com/microsoft/SharePoint-Embedded-VS-Code-Extension"
   },
-  "version": "1.0.7",
+  "version": "1.0.8",
   "author": "Microsoft Corporation",
   "publisher": "SharepointEmbedded",
   "preview": false,
@@ -144,7 +144,7 @@
     "submenus": [
       {
         "id": "spe.App.Postman",
-        "label": "Setup Postman collection"
+        "label": "Setup Postman or Bruno collection"
       },
       {
         "id": "spe.App.SampleApps",
@@ -302,6 +302,26 @@
           "when": "viewItem =~ /spe:containerTypeTreeItem.*/",
           "command": "spe.ContainerType.browseGraphExplorer",
           "group": "5@1"
+        },
+        {
+          "when": "viewItem =~ /spe:appTreeItem.*/ && !(viewItem =~ /.*-guest.*/)",
+          "command": "spe.Tenant.openSharePointAdminCenter",
+          "group": "4@3"
+        },
+        {
+          "when": "viewItem =~ /spe:appTreeItem.*/ && !(viewItem =~ /.*-guest.*/)",
+          "command": "spe.Tenant.openSharePointSite",
+          "group": "4@4"
+        },
+        {
+          "when": "view == spe-accounts && viewItem == signedinM365",
+          "command": "spe.Tenant.openSharePointAdminCenter",
+          "group": "1@1"
+        },
+        {
+          "when": "view == spe-accounts && viewItem == signedinM365",
+          "command": "spe.Tenant.openSharePointSite",
+          "group": "1@2"
         },
         {
           "when": "viewItem =~ /spe:localRegistrationTreeItem/",
@@ -500,6 +520,14 @@
       {
         "command": "spe.ContainerType.browseGraphExplorer",
         "title": "%commands.spe.ContainerType.browseGraphExplorer%"
+      },
+      {
+        "command": "spe.Tenant.openSharePointAdminCenter",
+        "title": "%commands.spe.Tenant.openSharePointAdminCenter%"
+      },
+      {
+        "command": "spe.Tenant.openSharePointSite",
+        "title": "%commands.spe.Tenant.openSharePointSite%"
       },
       {
         "command": "spe.ContainerType.openStorageExplorer",

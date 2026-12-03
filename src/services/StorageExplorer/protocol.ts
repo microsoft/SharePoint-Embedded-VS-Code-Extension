@@ -467,7 +467,18 @@ export type HostToWebviewMessage =
     | RpcResponseMessage
     | RpcProgressMessage
     | NetworkLogMessage
-    | PermissionsGrantResultMessage;
+    | PermissionsGrantResultMessage
+    | NavigateToContainerMessage;
+
+/** Sent after the webview has installed its navigation listener. */
+export interface StorageExplorerReadyMessage {
+    command: 'storageExplorerReady';
+}
+
+export interface NavigateToContainerMessage {
+    command: 'navigateToContainer';
+    containerId: string;
+}
 
 /** Immutable panel state injected into the webview at creation time. Contains no credentials. */
 export interface StorageExplorerPanelState {
@@ -475,6 +486,7 @@ export interface StorageExplorerPanelState {
     tenantDomain: string;
     containerTypeId: string;
     registrationId: string;
+    initialContainerId?: string;
     /**
      * Whether this container type can serve Storage Explorer requests at all.
      *

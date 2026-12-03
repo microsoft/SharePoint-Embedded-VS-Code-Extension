@@ -6,16 +6,20 @@
 import * as vscode from 'vscode';
 import { AuthenticationState } from './AuthenticationState';
 import { DevelopmentTreeViewProvider } from '../views/treeview/development/DevelopmentTreeViewProvider';
+import { StorageExplorerPanel } from '../views/StorageExplorer/StorageExplorerPanel';
+import { OPERATION_SCHEMAS } from './StorageExplorer/operationSchemas';
+import { guidSchema } from '../models/schemas/shared';
 
 /**
  * Handles deep-link URIs of the form:
- * vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenant-id}/{container-type-id}?action=open
+ * vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenant-id}/{container-type-id}?action=open[&view=storage[&containerId={encoded-container-id}]]
+ *
+ * `view=storage` opens Storage Explorer for the container type; `containerId` is optional and
+ * navigates to that container.
  */
 export class SpeUriHandler implements vscode.UriHandler {
 
     async handleUri(uri: vscode.Uri): Promise<void> {
-        console.log('[SpeUriHandler] Handling URI:', uri.toString());
-
         // Parse path segments: /{tenant-id}/{container-type-id}
         const pathSegments = uri.path.split('/').filter(s => s.length > 0);
 
@@ -37,9 +41,22 @@ export class SpeUriHandler implements vscode.UriHandler {
 
         const params = new URLSearchParams(uri.query);
         const action = params.get('action');
+        const view = params.get('view');
+        const containerId = params.get('containerId');
+
+        if ((view !== null && view !== 'storage')
+            || (containerId !== null && view !== 'storage')
+            || (view === 'storage' && (pathSegments.length !== 2
+                || !guidSchema.safeParse(tenantId).success
+                || !guidSchema.safeParse(containerTypeId).success
+                || (containerId !== null
+                    && !OPERATION_SCHEMAS['containers.get'].safeParse({ containerId }).success)))) {
+            vscode.window.showWarningMessage(vscode.l10n.t('Invalid SharePoint Embedded link format.'));
+            return;
+        }
 
         if (action === 'open') {
-            await this._handleOpenAction(tenantId, containerTypeId);
+            await this._handleOpenAction(tenantId, containerTypeId, view === 'storage', containerId ?? undefined);
         } else {
             vscode.window.showWarningMessage(
                 vscode.l10n.t('Unknown action: {0}', action ?? '')
@@ -47,7 +64,12 @@ export class SpeUriHandler implements vscode.UriHandler {
         }
     }
 
-    private async _handleOpenAction(tenantId: string, containerTypeId: string): Promise<void> {
+    private async _handleOpenAction(
+        tenantId: string,
+        containerTypeId: string,
+        openStorage: boolean,
+        containerId?: string
+    ): Promise<void> {
         try {
             const isSignedIn = await AuthenticationState.isSignedIn();
             const currentAccount = AuthenticationState.getCurrentAccountSync();
@@ -55,8 +77,8 @@ export class SpeUriHandler implements vscode.UriHandler {
             if (!isSignedIn || !currentAccount) {
                 // Not signed in (or account state lost after sign-out) —
                 // trigger full sign-in flow to restore context keys and state.
-                await AuthenticationState.signInToTenant(tenantId);
-            } else if (currentAccount.tenantId !== tenantId) {
+                if (!await AuthenticationState.signInToTenant(tenantId)) { return; }
+            } else if (currentAccount.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
                 // Signed into wrong tenant — prompt to switch
                 const switchLabel = vscode.l10n.t('Switch');
                 const choice = await vscode.window.showInformationMessage(
@@ -68,15 +90,33 @@ export class SpeUriHandler implements vscode.UriHandler {
                     return;
                 }
                 await AuthenticationState.signOut();
-                await AuthenticationState.signInToTenant(tenantId);
+                if (!await AuthenticationState.signInToTenant(tenantId)) { return; }
             }
             // else: already signed into correct tenant — proceed
+            if (AuthenticationState.getCurrentAccountSync()?.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
+                return;
+            }
 
-            // Refresh the tree and reveal the container type.
-            // revealContainerType() awaits the internal _childrenLoaded gate
-            // so it uses the same objects VS Code received from getChildren().
+            // Resolve through the tree so links use the same registration and readiness as the UI.
             const devTree = DevelopmentTreeViewProvider.getInstance();
             devTree.refresh();
+
+            if (openStorage) {
+                const item = await devTree.findContainerType(containerTypeId.toLowerCase());
+                if (item) {
+                    if (AuthenticationState.getCurrentAccountSync()?.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
+                        return;
+                    }
+                    await StorageExplorerPanel.open(
+                        item.containerType, item.registration, item.storageExplorerReadiness, containerId
+                    );
+                    return;
+                }
+                vscode.window.showWarningMessage(
+                    vscode.l10n.t('Container type not found or you do not have access.')
+                );
+                return;
+            }
 
             const found = await devTree.revealContainerType(containerTypeId);
             if (!found) {
@@ -84,10 +124,10 @@ export class SpeUriHandler implements vscode.UriHandler {
                     vscode.l10n.t('Container type not found or you do not have access.')
                 );
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error('[SpeUriHandler] Error handling open action:', error);
             vscode.window.showErrorMessage(
-                vscode.l10n.t('Failed to open shared link: {0}', error.message || error)
+                vscode.l10n.t('Failed to open shared link: {0}', error instanceof Error ? error.message : String(error))
             );
         }
     }

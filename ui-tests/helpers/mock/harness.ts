@@ -35,7 +35,7 @@ export interface HarnessResult {
 export async function openStorageExplorer(
     page: Page,
     state: GraphState,
-    opts: { waitForReady?: boolean; readiness?: StorageExplorerReadiness } = {}
+    opts: { waitForReady?: boolean; readiness?: StorageExplorerReadiness; initialContainerId?: string } = {}
 ): Promise<HarnessResult> {
     const cfg = getStandaloneConfig();
     const requests: { method: string; pathname: string; url: string }[] = [];
@@ -52,6 +52,7 @@ export async function openStorageExplorer(
                 containerTypeId: cfg.containerTypeId,
                 registrationId: cfg.registrationId,
                 readiness: opts.readiness,
+                initialContainerId: opts.initialContainerId,
             },
             token: cfg.token,
         }

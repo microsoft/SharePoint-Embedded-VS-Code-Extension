@@ -140,6 +140,15 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
             return false;
         }
 
+        const ctItem = await this.findContainerType(containerTypeId);
+        if (!ctItem) {
+            return false;
+        }
+        await this._treeView.reveal(ctItem, { expand: true, select: true, focus: true });
+        return true;
+    }
+
+    public async findContainerType(containerTypeId: string): Promise<ContainerTypeTreeItem | undefined> {
         // Wait for VS Code's own getChildren() call to complete after refresh.
         // Timeout after 5s in case the tree view is collapsed/hidden and VS Code
         // never calls getChildren(); in that case we load the data ourselves.
@@ -161,12 +170,11 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
             if (item instanceof ContainerTypesTreeItem) {
                 const ctItem = await item.findContainerTypeById(containerTypeId);
                 if (ctItem) {
-                    await this._treeView.reveal(ctItem, { expand: true, select: true, focus: true });
-                    return true;
+                    return ctItem;
                 }
             }
         }
-        return false;
+        return undefined;
     }
 
     private async _getChildren(): Promise<vscode.TreeItem[]> {
