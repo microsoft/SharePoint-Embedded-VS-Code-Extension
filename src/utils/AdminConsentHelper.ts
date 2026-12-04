@@ -28,7 +28,7 @@ export class AdminConsentHelper {
     /**
      * Listen for admin consent response from Azure AD
      */
-    public static async listenForAdminConsent(clientId: string, tenantId: string): Promise<boolean> {
+    public static async listenForAdminConsent(clientId: string, tenantId: string, scopes?: string[]): Promise<boolean> {
         return new Promise<boolean>((resolve, reject) => {
             let resolved = false; // Prevent double resolution
 
@@ -96,7 +96,11 @@ export class AdminConsentHelper {
                 // Small delay to ensure server is fully ready (prevents race condition)
                 await new Promise(r => setTimeout(r, 100));
 
-                const adminConsentUrl = `https://login.microsoftonline.com/${tenantId}/adminconsent?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}`;
+                // With explicit scopes, the v2 endpoint consents to exactly those permissions
+                // instead of everything configured on the app registration.
+                const adminConsentUrl = scopes?.length
+                    ? `https://login.microsoftonline.com/${tenantId}/v2.0/adminconsent?client_id=${clientId}&scope=${encodeURIComponent(scopes.join(' '))}&redirect_uri=${encodeURIComponent(redirectUri)}`
+                    : `https://login.microsoftonline.com/${tenantId}/adminconsent?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}`;
                 await vscode.env.openExternal(vscode.Uri.parse(adminConsentUrl));
             });
 

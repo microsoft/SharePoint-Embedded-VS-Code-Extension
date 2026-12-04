@@ -11,6 +11,9 @@ import {
     applicationSchema,
     applicationCreateSchema,
     applicationUpdateSchema,
+    addPasswordRequestSchema,
+    addPasswordResponseSchema,
+    guidSchema,
     ServicePrincipal,
     servicePrincipalSchema
 } from '../../models/schemas';
@@ -236,6 +239,28 @@ export class ApplicationService {
         } catch (error: any) {
             console.error(`[ApplicationService.addOwner] Error adding owner ${userId} to application ${objectId}:`, error);
             throw new Error(`Failed to add owner: ${error.message || error}`);
+        }
+    }
+
+    async addPassword(objectId: string, displayName: string, endDateTime: string): Promise<string> {
+        const id = guidSchema.parse(objectId);
+        const body = addPasswordRequestSchema.parse({
+            passwordCredential: { displayName, endDateTime }
+        });
+
+        try {
+            const response = await this._client
+                .api(`${ApplicationService.BASE_PATH}/${id}/addPassword`)
+                .version(ApplicationService.API_VERSION)
+                .post(body);
+            const result = addPasswordResponseSchema.safeParse(response);
+            if (!result.success) {
+                throw new Error('Invalid password credential response');
+            }
+            return result.data.secretText;
+        } catch {
+            // Graph errors and validation details can contain credential material.
+            throw new Error('Failed to create a client secret. Check application permissions and tenant credential policies.');
         }
     }
 

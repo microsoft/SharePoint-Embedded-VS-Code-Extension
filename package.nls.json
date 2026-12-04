@@ -18,6 +18,8 @@
     "commands.spe.ContainerType.copyOwningTenantId": "Copy owning tenant Id",
     "commands.spe.ContainerType.openStorageExplorer": "Manage content",
     "commands.spe.ContainerType.browseGraphExplorer": "Browse in Graph Explorer",
+    "commands.spe.Tenant.openSharePointAdminCenter": "Open SharePoint admin center",
+    "commands.spe.Tenant.openSharePointSite": "Open SharePoint site",
     "commands.spe.ContainerType.viewProperties": "View properties",
     "commands.spe.Apps.getOrCreate": "Create or choose existing app",
     "commands.spe.App.Postman.exportEnvironmentFile":"Export environment settings file",

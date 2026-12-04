@@ -18,6 +18,7 @@ import {
 } from '../../models/telemetry/telemetry';
 import { RegisterOnLocalTenant } from '../ContainerType/RegisterOnLocalTenant';
 import { promptDirectToCustomerBillingSetup } from './promptDirectToCustomerBillingSetup';
+import { describeContainerTypeCreateFailure, ensureTenantOwnedOwningApp } from './ensureTenantOwnedOwningApp';
 
 const D2C_DOCS_URL = 'https://learn.microsoft.com/en-us/sharepoint/dev/embedded/administration/billing/billing';
 
@@ -33,6 +34,9 @@ export interface DirectToCustomerFlowInput {
  * actionable message with a docs link.
  */
 export async function runDirectToCustomerFlow(input: DirectToCustomerFlowInput): Promise<ContainerType | undefined> {
+    if (!await ensureTenantOwnedOwningApp(input.app.appId!)) {
+        return;
+    }
     const graphProvider = GraphProvider.getInstance();
     const progress = new ProgressWaitNotification(
         vscode.l10n.t('Creating container type (may take up to 30 seconds)...')
@@ -71,9 +75,7 @@ export async function runDirectToCustomerFlow(input: DirectToCustomerFlowInput):
                 vscode.env.openExternal(vscode.Uri.parse(D2C_DOCS_URL));
             }
         } else {
-            vscode.window.showErrorMessage(
-                vscode.l10n.t('Failed to create container type: {0}', lastError?.message ?? String(lastError))
-            );
+            vscode.window.showErrorMessage(describeContainerTypeCreateFailure(lastError));
         }
         return;
     }

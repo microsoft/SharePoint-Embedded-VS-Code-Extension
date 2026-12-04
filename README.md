@@ -23,6 +23,33 @@ If you don't already have a tenant, you can get a tenant through the [Microsoft 
 
 ![Install](./readme-images/n2vsx-signin.png)
 
+## Open a container from another application
+
+With VS Code and this extension installed, an **Open in VS Code** button can link to:
+
+```text
+vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenantId}/{containerTypeId}?action=open&view=storage&containerId={urlEncodedContainerId}
+```
+
+Use the target tenant's Microsoft Entra tenant GUID, the container type GUID (not the owning
+application/client ID), and `encodeURIComponent(containerId)` for the individual container ID.
+The extension signs in or prompts to switch tenants, then opens Storage Explorer at that
+container's root. An already-open panel navigates to the requested container. Registration,
+billing, and extension-app permissions still apply; the link does not grant access or create
+resources. Missing or inaccessible containers show an error with a retry action.
+
+`containerId` is optional. Omit it to open Storage Explorer at the container type's list of containers:
+
+```text
+vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenantId}/{containerTypeId}?action=open&view=storage
+```
+
+Links without `view` retain the existing tree-only behavior:
+
+```text
+vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenantId}/{containerTypeId}?action=open
+```
+
 ## Create a standard billed container type
 
 Once signed in, you are prompted to create a [container type](https://learn.microsoft.com/en-us/sharepoint/dev/embedded/concepts/app-concepts/containertypes). A container type lets you start calling SharePoint Embedded APIs and building applications using SharePoint Embedded. For production and line-of-business development, create a **standard** billed container type so usage is billed to the organization that owns the app.
@@ -108,8 +135,12 @@ With your container type created and billing configured, you can use the extensi
 
 ![Load Sample App](./readme-images/n15vsxsa-c.png)
 
-## Export Postman Environment
+## Export Postman or Bruno Environment
 
-The [SharePoint Embedded Postman Collection](https://github.com/microsoft/SharePoint-Embedded-Samples/tree/main/Postman) allows you to explore and call the SharePoint Embedded APIs. The Collection requires an environment file with variables used for authentication and various identifiers. This extension automates the generation of this populated environment file so you can import it into Postman and immediately call the SharePoint Embedded APIs.
+The [SharePoint Embedded API client collections](https://github.com/microsoft/SharePoint-Embedded-Samples/tree/main/Tools/api-clients) for Postman and Bruno allow you to explore and call the SharePoint Embedded APIs. The collections require an environment file with variables used for authentication and various identifiers. This extension automates the generation of this populated environment file so you can import it and immediately call the SharePoint Embedded APIs.
+
+The exported environment sets `GraphUrl` to `https://graph.microsoft.com` because each request adds `/v1.0` or `/beta` itself. It also sets `CallbackUrl` to `https://oauth.pstmn.io/v1/callback`, a Web redirect URI the extension offers to add to your app registration; the collections' OAuth settings use this variable. In Bruno, download the collection file and import it with **Import Collection** > **File**. Importing the raw GitHub URL can fail with "Unknown collection format".
+
+For **trial** container types, exporting or copying the environment also offers **Grant consent**. It adds the delegated permissions the collections request (`FileStorageContainer.Selected`, `FileStorageContainerType.Manage.All`, `FileStorageContainerTypeReg.Manage.All`, `Files.Read.All` for search, and `offline_access`) to the app registration, then opens a tenant-wide admin consent page for exactly those permissions. After an administrator accepts, the collections' folders no longer show a consent page. Some tenants block admin consent by policy; the export continues either way.
 
 ![Export Postman Environment](./readme-images/n14postman-c.png)

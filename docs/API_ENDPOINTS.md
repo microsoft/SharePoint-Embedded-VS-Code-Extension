@@ -107,7 +107,7 @@ All endpoints under `/storage/fileStorage/` are SharePoint Embedded APIs routed 
 | # | Method | Endpoint | Operation | LP | Used in Code | Code Reference |
 |---|--------|----------|-----------|-----|-------------|----------------|
 | 16 | POST | `/storage/fileStorage/containers` | Create a new container | Not Implemented | Yes | `GraphProvider.createContainer()`, `CreateContainer.ts` |
-| 17 | GET | `/storage/fileStorage/containers` | List all containers | Not Implemented | Yes | `GraphProvider.listContainers()` with `$filter=containerTypeId eq {id}` |
+| 17 | GET | `/storage/fileStorage/containers` | List all containers | Not Implemented | Yes | `GraphProvider.listContainers()` with `$filter=containerTypeId eq {id}`. Graph returns only a subset of properties on the collection (no `status`) — read the single container to get it. |
 | 18 | GET | `/storage/fileStorage/containers/{containerId}` | Get a container by ID | Not Implemented | Yes | `GraphProvider.getContainer()` with `$expand=permissions` |
 | 19 | PATCH | `/storage/fileStorage/containers/{containerId}` | Update container properties (name, description) | Not Implemented | Yes | `GraphProvider.updateContainer()`, `RenameContainer.ts`, `EditContainerDescription.ts` |
 | 20 | DELETE | `/storage/fileStorage/containers/{containerId}` | Soft-delete a container (move to recycle bin) | Not Implemented | Yes | `GraphProvider.recycleContainer()`, `RecycleContainer.ts` |
@@ -438,7 +438,7 @@ GET    /storage/fileStorage/containers                              Needs LP
 GET    /storage/fileStorage/containers/{id}                         Needs LP
 PATCH  /storage/fileStorage/containers/{id}                         Needs LP
 DELETE /storage/fileStorage/containers/{id}                         Needs LP
-POST   /storage/fileStorage/containers/{id}/activate                Needs LP (not yet used)
+POST   /storage/fileStorage/containers/{id}/activate                Needs LP
 POST   /storage/fileStorage/containers/{id}/lock                    Needs LP (not yet used)
 POST   /storage/fileStorage/containers/{id}/unlock                  Needs LP (not yet used)
 POST   /storage/fileStorage/containers/{id}/permanentDelete         Needs LP (not yet used)

@@ -18,6 +18,7 @@ export type {
     ItemKind,
     MissingExtensionPermissionsCode,
     NetworkRequest,
+    NavigateToContainerMessage,
     OperationParams,
     OperationResult,
     PagedResult,
@@ -31,6 +32,7 @@ export type {
     StorageExplorerOperations,
     StorageExplorerPanelState,
     StorageExplorerReadiness,
+    StorageExplorerReadyMessage,
     StorageItem,
     UploadChunkResult,
 } from '../../../src/services/StorageExplorer/protocol';

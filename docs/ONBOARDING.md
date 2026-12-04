@@ -58,6 +58,31 @@ Active work happens on feature branches off `main` (current example: `aljordac/p
 
 All Graph and ARM calls are **delegated** (on behalf of the signed-in user) and routed through VS Code's built-in Microsoft authentication API — no MSAL/PKCE, no client secrets, no app-only paths anywhere.
 
+### PDF and video preview troubleshooting
+
+Storage Explorer opens PDF and video files through `POST /drives/{driveId}/items/{itemId}/preview`.
+Each Preview action obtains a fresh link. PDF and video previews pass `hideBanner: false` through the
+typed RPC API and open Graph's `getUrl` unchanged; other preview links retain banner suppression
+by default. This keeps viewing on the SharePoint preview experience, with no custom PDF/video
+viewer, local streaming server, or automatic download fallback. The legacy `drive.openPdf` and
+`drive.openVideo` operations also open fresh `/preview` links, never file content.
+File extensions and MIME types select this behavior; they do not guarantee preview or codec support.
+If Graph cannot provide a preview, the extension reports the failure; Download remains a separate,
+explicit action. Open Storage Explorer from the **Manage content...** tree item.
+
+The unmodified URL removes extension-added query parameters as a troubleshooting variable.
+It is not a fix for SharePoint playback authorization failures. If the page displays
+"Session expired", select Preview again in Storage Explorer rather than refreshing the old tab.
+If a fresh page loads successfully but `oneDrive.transcode` or `cdnmedia/thumbnails` returns
+403 `accessDenied`, confirm the application's container-type `readContent` grant and the user's
+effective content access, then escalate to the SharePoint Embedded/Stream playback owners.
+The extension cannot observe or repair media requests made inside the external browser.
+
+For escalation, capture the UTC timestamp, PlaybackSessionId, and failed request's
+`SPRequestGuid`/`request-id`. Never log or share raw preview URLs, authorization headers,
+cookies, or an unsanitized HAR. Do not rewrite signed media URLs or add broader permissions
+as a workaround. See [Preview files in your app](https://learn.microsoft.com/en-us/sharepoint/dev/embedded/build/preview-files).
+
 ---
 
 ## 2. VS Code Extension API Primer
@@ -559,10 +584,27 @@ VSCodeAuthProvider                 (base — configurable client ID + scopes)
 ```
 GraphProvider.getInstance()
   → new GraphProvider(GraphAuthProvider.getInstance())
-    → Graph.Client.init({ authProvider: graphAuth.getAuthHandler() })
+    → Graph.Client.initWithMiddleware({ middleware: [GraphPerfMiddleware, ...defaultChain] })
 ```
 
+The chain is the SDK default (`AuthenticationHandler → RetryHandler → RedirectHandler → TelemetryHandler → HTTPMessageHandler`) with `GraphPerfMiddleware` in front, so request timings cover retries too. It is built explicitly because `Client.init` refuses a client that supplies both an `authProvider` and a custom chain — `CustomAuthenticationProvider` wraps `graphAuth.getAuthHandler()` to bridge the two.
+
 The `getAuthHandler()` method returns a callback that VS Code calls every time the Graph SDK needs a token. It silently retrieves a cached token or prompts for re-auth if needed.
+
+**Scope sets are de-duplicated.** VS Code's Microsoft provider keys its session cache on the exact scope list, so a repeated scope yields a different key, misses the session established during `initialize()`, and forces a fresh token acquisition on the first Graph call. `VSCodeAuthProvider._buildScopes()` is the single place scope lists are constructed. Concurrent `getSession` calls for the same scope set are also coalesced, so a burst of Graph requests during tree load costs one token acquisition rather than one per request.
+
+### Measuring Sign-In Performance
+
+`src/utils/Perf.ts` times the login path. A session opens in `AuthenticationState.initialize()` (startup restore) and `signIn()` (interactive), and closes after 1.5s of network idle — late enough to include the container-type children VS Code only requests once the view is visible.
+
+Output lands in the **SharePoint Embedded** output channel:
+
+- Set the channel's log level to **Debug** for a line per request and per token acquisition.
+- At the default level you get just the summary: total wall time, cumulative network time, and the ten slowest endpoints rolled up by path (an `×N` count column makes N+1 patterns obvious).
+
+Only method, templated path and status code are recorded — never headers, bodies or tokens.
+
+**Perf logs contain no PII.** `GraphPerfMiddleware` drops the query string and runs the path through `templatizeGraphPath()` (`src/utils/perfPathRedaction.ts`), which replaces tenant/container-type/app/drive-item ids with `{id}`, user principal names with `{upn}`, and user-authored file and folder names with `{name}` / `{path}`. So a request to `…/containerTypeRegistrations/7ea50786-…/applicationPermissionGrants/794cf0d3-…` logs as `…/containerTypeRegistrations/{id}/applicationPermissionGrants/{id}`. Route segments are preserved, which is what makes the roll-up by label useful. Every non-Graph `Perf.track`/`Perf.record` call site passes a static label; if you add one, keep it static.
 
 ### Admin Detection
 
