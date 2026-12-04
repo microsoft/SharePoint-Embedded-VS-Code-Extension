@@ -30,6 +30,12 @@ const params: CreatePostmanConfigParams = { appId, objectId, displayName: 'Test 
 const applications = { get: sinon.stub(), addPassword: sinon.stub() };
 const containerTypes = { get: sinon.stub() };
 
+// src/client.ts is gitignored and absent in CI; ApplicationService only needs a client ID.
+mockModuleFor('services/Graph/ApplicationService.ts', '../../client', {
+    clientId: '00000000-0000-4000-8000-0000000000aa',
+    telemetryKey: ''
+});
+
 mockModuleFor(parent, 'services/Graph/GraphProvider', {
     GraphProvider: { getInstance: () => ({ applications, containerTypes }) }
 });

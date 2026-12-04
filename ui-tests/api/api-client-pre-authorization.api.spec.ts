@@ -73,7 +73,8 @@ function appWith(scopeIds: string[], redirects: string[] = ['http://localhost/re
 test.beforeEach(() => {
     stored.clear();
     progressEvents.length = 0;
-    Object.assign(consentTiming, { pollIntervalMs: 1, maxWaitMs: 30, settleMs: 1, maxAttempts: 3 });
+    // maxWaitMs is generous because Windows timers resolve to ~15 ms; polling stops once the app is ready.
+    Object.assign(consentTiming, { pollIntervalMs: 1, maxWaitMs: 2000, settleMs: 1, maxAttempts: 3 });
     applications.get.reset();
     applications.update.reset();
     applications.update.resolves();
