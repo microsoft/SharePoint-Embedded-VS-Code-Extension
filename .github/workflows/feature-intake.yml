@@ -120,6 +120,7 @@ jobs:
       repair-focus: ${{ steps.agent.outputs.repair-focus }}
       proposal-commit: ${{ steps.proposal.outputs.proposal-commit }}
       artifact-id: ${{ steps.review.outputs.artifact-id }}
+      failure-artifact-id: ${{ steps.failure-diagnostics.outputs.artifact-id }}
       review-files: ${{ steps.agent.outputs.review-files }}
       omit-preview: ${{ steps.agent.outputs.omit-preview }}
       optional-hardening: ${{ steps.agent.outputs.optional-hardening }}
@@ -221,8 +222,12 @@ jobs:
           export AGENT_LOOP_UX_EVIDENCE_ROOT
           AGENT_LOOP_UX_EVIDENCE_ROOT=$(mktemp -d "$RUNNER_TEMP/feature-ux.XXXXXX")
           agent_status=0
+          export AGENT_LOOP_FAILURE_BUNDLE="$RUNNER_TEMP/feature-failure-diagnostics"
           AGENT_LOOP_DIAGNOSTICS_FILE="$diagnostics" node tools/agent-loop/dist/cli.js run-feature \
             .agent-runs/github-intake-contract.json > "$result" 2> "$RUNNER_TEMP/feature-agent-errors.log" || agent_status=$?
+          if (( agent_status != 0 )) && [[ -s "$AGENT_LOOP_FAILURE_BUNDLE/summary.json" ]]; then
+            printf 'failure-bundle=true\n' >> "$GITHUB_OUTPUT"
+          fi
           worker_retries=0
           offline_plans=0
           diagnostic=''
@@ -290,6 +295,16 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/feature-base-sha.txt"
           printf 'patch=true\ncommit=%s\nphase=%s\n' "$commit" "$phase" >> "$GITHUB_OUTPUT"
           printf 'reviewed-tree=%s\n' "$(git rev-parse "${commit}^{tree}")" >> "$GITHUB_OUTPUT"
+      - name: Upload failure diagnostics for maintainers
+        id: failure-diagnostics
+        if: always() && steps.agent.outputs.failure-bundle == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: feature-issue-${{ github.event.issue.number }}-failure-diagnostics
+          path: ${{ runner.temp }}/feature-failure-diagnostics
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Confirm the issue has not changed before handoff
         id: handoff
         if: steps.agent.outputs.patch == 'true'
@@ -519,6 +534,7 @@ jobs:
           REPAIR_FOCUS: ${{ needs.implement.outputs.repair-focus }}
           PROPOSAL_COMMIT: ${{ needs.implement.outputs.proposal-commit }}
           PATCH_ARTIFACT_ID: ${{ needs.implement.outputs.artifact-id }}
+          FAILURE_ARTIFACT_ID: ${{ needs.implement.outputs.failure-artifact-id }}
           VSIX_ARTIFACT_ID: ${{ needs.implement.outputs.vsix-id }}
           UX_SCREENSHOT_COMMIT: ${{ needs.publish-ux-preview.outputs.commit }}
           OMIT_PREVIEW: ${{ needs.implement.outputs.omit-preview }}

@@ -125,6 +125,11 @@ export interface ValidationResult {
     outputArtifact?: string;
     stdoutTail?: string;
     stderrTail?: string;
+    failureSummary?: string;
+    failureSignature?: string;
+    failureLocations?: string[];
+    // Result of the same check on the unmodified run base, when a repeated failure was compared.
+    baseline?: 'passed' | 'failed-same' | 'failed-different';
 }
 
 export interface WorkerResult {

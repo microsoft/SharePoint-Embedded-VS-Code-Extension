@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import { writeRunRecord } from './evidence';
+import { writeFailureBundle } from './failureBundle';
 import { committedChangedPaths, ProposalConflictError, reapplyCommit } from './git';
 import { describeImplementationFailure, describeReviewStop, describeValidationStop, IncompleteWorkersError, noProgressResults, repairFocus } from './implementationDiagnostics';
+import { summarizeValidationFailure } from './validationFailure';
 import {
     buildWorkerSdkArtifacts,
     ensureValidationClientDeclaration,
     enforceReviewGate,
     evaluateCandidate,
+    EXTRA_VALIDATION_REPAIRS,
     featureTestNames,
     formatContinuationContext,
     formatValidationSummary,
@@ -553,4 +557,110 @@ test('the previous proposal is reapplied to the current base and conflicts stop 
     assert.equal(execFileSync('git', ['-C', path.join(root, 'conflict'), 'status', '--porcelain'], { encoding: 'utf8' }), '');
     assert.match(describeImplementationFailure('implementation', new ProposalConflictError(['src/register.ts'])),
         /conflicts with the current default branch in 1 file\(s\)\. Nothing was resolved automatically/);
+});
+
+// Shape of real Playwright list-reporter output for a failed webview assertion (paths shortened).
+const playwrightFailure = [
+    '', 'Running 2 tests using 1 worker', '',
+    '  ✘  1 [chromium] › tests/mcp-install.spec.ts:12:5 › install action shows the offered MCP version (15.3s)',
+    '  ✓  2 [chromium] › tests/deep-links.spec.ts:8:5 › opens a container (2.1s)', '', '',
+    '  1) [chromium] › tests/mcp-install.spec.ts:12:5 › install action shows the offered MCP version ─────────', '',
+    '    Error: expect(locator).toBeVisible() failed', '',
+    "    Locator: getByText('Update SPE MCP 1.2.3')", '    Expected: visible', '    Timeout: 15000ms', '    Error: element(s) not found', '',
+    '    Call log:', '      - Expect "toBeVisible" with timeout 15000ms', "      - waiting for getByText('Update SPE MCP 1.2.3')", '',
+    "    > 14 |     await expect(page.getByText('Update SPE MCP 1.2.3')).toBeVisible();",
+    '        |                                                           ^', '        at /scratch/project/ui-tests/tests/mcp-install.spec.ts:14:59', '',
+    '    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────',
+    '    /tmp/spe-ui-tests/test-results/mcp-install-install-action-chromium/test-failed-1.png',
+    '    ────────────────────────────────────────────────────────────────────────────────────────────────', '',
+    '    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────',
+    ...Array.from({ length: 12 }, (_, i) => `    /tmp/spe-ui-tests/test-results/mcp-install-install-action-chromium/padding-${i}.webm`),
+    '    Error Context: /tmp/spe-ui-tests/test-results/mcp-install-install-action-chromium/error-context.md', '',
+    '    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────',
+    '    Usage:', '', '        npx playwright show-trace /tmp/spe-ui-tests/test-results/mcp-install/trace.zip', '',
+    '  1 failed', '    [chromium] › tests/mcp-install.spec.ts:12:5 › install action shows the offered MCP version ', '  1 passed (31.2s)', ''
+].join('\n');
+const npmNoise = 'npm warn deprecated inflight@1.0.6: This module is not supported\nnpm notice New major version of npm available!\n';
+
+test('a failed UI check gives the repair the Playwright error, not the npm notices on stderr or the attachment tail', () => {
+    const summary = summarizeValidationFailure('npm run test:ui', playwrightFailure, npmNoise);
+    assert.match(summary.summary, /Error: expect\(locator\)\.toBeVisible\(\) failed/);
+    assert.match(summary.summary, /Locator: getByText\('Update SPE MCP 1\.2\.3'\)/);
+    assert.doesNotMatch(summary.summary, /attachment #|show-trace|npm warn|padding-/);
+    assert.deepEqual(summary.locations, ['mcp-install.spec.ts:12']);
+    // The old evidence was the stderr tail, and the last 1500 characters of stdout missed the error.
+    assert.doesNotMatch(playwrightFailure.slice(-1500), /toBeVisible\(\) failed/);
+    const retimed = summarizeValidationFailure('npm run test:ui', playwrightFailure.replace('15.3s', '9.9s').replace('31.2s', '12.0s'), '');
+    assert.equal(retimed.signature, summary.signature);
+    const different = summarizeValidationFailure('npm run test:ui', playwrightFailure.replace(/1\.2\.3/g, '2.0.0'), '');
+    assert.notEqual(different.signature, summary.signature);
+});
+
+test('type, harness and unrecognized failures still produce bounded summaries', () => {
+    const ts = summarizeValidationFailure('npx tsc -p ./ --noEmit', "src/commands/Mcp/installMcp.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\n", npmNoise);
+    assert.deepEqual(ts.locations, ['installMcp.ts TS2322']);
+    assert.match(ts.summary, /TS2322/);
+    const harness = summarizeValidationFailure('npm run test:ui', '', 'Error: Desktop scenario did not compile: mcp-install-action.scenario.ts\n');
+    assert.match(harness.summary, /Harness or build errors:[\s\S]*Desktop scenario did not compile/);
+    const unknown = summarizeValidationFailure('npm run test:api', 'x'.repeat(20000), '');
+    assert.match(unknown.summary, /No structured failure was recognized/);
+    assert.ok(unknown.summary.length < 7000);
+});
+
+test('validation repairs continue while the failure changes, and stop when it repeats or the base also fails', () => {
+    const pass: ReviewResult = { schemaVersion: '1.0', runId: 'r', taskId: 't', workerId: 'w', reviewedCommit: 'a'.repeat(40),
+        decision: 'pass', summary: '', criteria: [], findings: [] };
+    const failed: ValidationResult[] = [{ command: 'npm run test:ui', status: 'failed', exitCode: 1, durationSeconds: 1 }];
+    assert.equal(nextRepair(pass, failed, 1, 0, 2, 2, false), 'validation');
+    assert.equal(nextRepair(pass, failed, 2, 0, 2, 2, false), undefined);
+    assert.equal(nextRepair(pass, failed, 2, 0, 2, 2, true), 'validation');
+    assert.equal(nextRepair(pass, failed, 2 + EXTRA_VALIDATION_REPAIRS, 0, 2, 2, true), undefined);
+    assert.equal(nextRepair(pass, [{ ...failed[0], baseline: 'failed-same' }], 0, 0, 2, 2, true), undefined);
+    assert.equal(nextRepair(pass, [{ ...failed[0], baseline: 'passed' }], 1, 0, 2, 2), 'validation');
+});
+
+test('validation stop diagnostics name safe failing locations and distinguish a broken base', () => {
+    const failed: ValidationResult = { command: 'npm run test:ui', status: 'failed', exitCode: 1, durationSeconds: 1,
+        failureLocations: ['mcp-install.spec.ts:12', 'bad name<script>.spec.ts:1'] };
+    const candidate = describeValidationStop([{ ...failed, baseline: 'passed' }]);
+    assert.match(candidate, /Failing: mcp-install\.spec\.ts:12\./);
+    assert.match(candidate, /passes on the unmodified base, so the candidate causes it/);
+    assert.doesNotMatch(candidate, /script/);
+    assert.match(candidate, /^[A-Za-z0-9 ().,:;'-]+$/);
+    const base = describeValidationStop([{ ...failed, baseline: 'failed-same' }]);
+    assert.match(base, /also fails on the unmodified default branch/);
+    assert.doesNotMatch(base, /does not call for an issue edit/);
+});
+
+test('a stopped run saves check output and the candidate patch, without worker prompts', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'spe-failure-bundle-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const repo = path.join(root, 'repo');
+    await mkdir(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    await writeFile(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    await writeFile(path.join(repo, 'a.ts'), 'export const a = 2;\n');
+    git('commit', '-qam', 'candidate');
+    const artifactsDir = path.join(root, 'artifacts');
+    await mkdir(path.join(artifactsDir, 'validation', 'attempt-0'), { recursive: true });
+    await mkdir(path.join(artifactsDir, 'workers', 'implementer-initial'), { recursive: true });
+    await writeFile(path.join(artifactsDir, 'workers', 'implementer-initial', 'prompt.txt'), 'private prompt');
+    await writeFile(path.join(artifactsDir, 'validation', 'attempt-0', 'ui.stdout.log'), playwrightFailure);
+    await writeFile(path.join(artifactsDir, 'validation', 'result-0.json'), JSON.stringify([{ command: 'npm run test:ui', status: 'failed',
+        exitCode: 1, durationSeconds: 3, stdoutTail: 'tail', failureSummary: 'Playwright failures (1)', failureLocations: ['mcp-install.spec.ts:12'] }]));
+    const run = { taskId: 'github-issue-90', runId: 'run', phase: 'blocked', repass: 2, baseCommit: base,
+        integratedCommit: git('rev-parse', 'HEAD'), artifactsDir, repoRoot: repo } as unknown as RunRecord;
+    const bundle = path.join(root, 'bundle');
+    await writeFailureBundle(run, bundle, 'validation');
+    const summary = JSON.parse(await readFile(path.join(bundle, 'summary.json'), 'utf8'));
+    assert.equal(summary.candidatePatch, true);
+    assert.deepEqual(summary.validation[0].results[0].failureLocations, ['mcp-install.spec.ts:12']);
+    assert.equal(summary.validation[0].results[0].stdoutTail, undefined);
+    assert.match(await readFile(path.join(bundle, 'candidate.patch'), 'utf8'), /\+export const a = 2;/);
+    assert.match(await readFile(path.join(bundle, 'validation', 'attempt-0', 'ui.stdout.log'), 'utf8'), /toBeVisible/);
+    assert.equal(existsSync(path.join(bundle, 'workers')), false);
 });

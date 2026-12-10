@@ -13,6 +13,15 @@ export function describeValidationStop(results: ValidationResult[]): string {
     ]);
     const notes = [...new Set(results.filter(r => r.status === 'failed').map(r => fixes.get(r.command) ??
         'A required validation check failed. Inspect its result before retrying.'))];
+    const failed = results.filter(r => r.status === 'failed');
+    const locations = [...new Set(failed.flatMap(r => r.failureLocations ?? []))]
+        .filter(location => /^[A-Za-z0-9.-]{1,80}(?::\d{1,5}| TS\d{4,5})$/.test(location)).slice(0, 6);
+    if (locations.length) notes.push(`Failing: ${locations.join(', ')}.`);
+    if (failed.some(r => r.baseline && r.baseline !== 'passed')) {
+        notes.push('The same check also fails on the unmodified default branch, so this is a base branch or validation environment problem, not the candidate. Fix the base or the harness, then redeploy.');
+        return notes.join(' ');
+    }
+    if (failed.some(r => r.baseline === 'passed')) notes.push('The check passes on the unmodified base, so the candidate causes it.');
     return [...notes, 'This failure alone does not call for an issue edit.'].join(' ');
 }
 

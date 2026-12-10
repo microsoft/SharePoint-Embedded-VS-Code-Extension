@@ -44,6 +44,7 @@ import { assertChangedPathsAllowed, matchesAny } from './paths';
 import { outputTail, runShellCommand } from './process';
 import { runSdkPreflight, SdkPreflightResult } from './sdkPreflight';
 import { runValidationCommand } from './validationSandbox';
+import { summarizeValidationFailure } from './validationFailure';
 import { describeReviewStop, describeValidationStop, IncompleteWorkersError, noProgressResults, repairFocus } from './implementationDiagnostics';
 import {
     AuthorityPolicy,
@@ -64,6 +65,7 @@ export interface RunOptions {
     contractPath: string;
     onStage?: (stage: ImplementationStage) => void;
     onRecovery?: (role: WorkerAssignment['role'], newOfflinePlan: boolean) => void;
+    onRunCreated?: (run: RunRecord) => void;
     featureRun?: boolean;
 }
 
@@ -181,6 +183,7 @@ export async function runContract(options: RunOptions): Promise<RunRecord> {
     };
 
     context.onStage?.('implementation');
+    options.onRunCreated?.(run);
     await mkdir(worktreeRoot, { recursive: true });
     await initializeEvidence(repoRoot, loaded, run);
 
@@ -223,10 +226,27 @@ export async function runContract(options: RunOptions): Promise<RunRecord> {
         let review = await evaluate(validation);
 
         let reviewRepairs = 0;
+        const failureSignatures: string[] = [];
+        let baselineChecked = false;
         while (true) {
             const limits = loaded.contract.limits;
+            const failed = validation.find(result => result.status === 'failed');
+            let validationProgress = false;
+            if (failed && context.featureRun && isSingleEditorFeature(loaded.contract)) {
+                const signature = failed.failureSignature ?? failed.command;
+                const previous = failureSignatures.at(-1);
+                failureSignatures.push(signature);
+                validationProgress = previous !== undefined && previous !== signature;
+                if (previous === signature && !baselineChecked) {
+                    // The same failure survived a repair: check whether the unmodified base fails it too.
+                    baselineChecked = true;
+                    failed.baseline = await runBaselineCheck(context, failed);
+                    await writeJson(context.run.validationArtifact!, validation);
+                    if (failed.baseline !== 'passed') break;
+                }
+            }
             const repair = nextRepair(review, validation, run.repass, reviewRepairs, limits.maxRepasses,
-                isSingleEditorFeature(loaded.contract) ? limits.maxReviewRepairs : undefined);
+                isSingleEditorFeature(loaded.contract) ? limits.maxReviewRepairs : undefined, validationProgress);
             if (!repair) break;
             assertWithinWallClock(run, loaded.contract);
             if (repair === 'review') reviewRepairs++;
@@ -767,14 +787,18 @@ async function runValidation(context: RunContext): Promise<ValidationResult[]> {
                 stdoutPath,
                 stderrPath
             }, context.featureRun ? process.env.AGENT_LOOP_NPM_CACHE : undefined, uxEvidence);
+            const passed = processResult.exitCode === 0 && !processResult.timedOut;
+            const failure = passed ? undefined : summarizeValidationFailure(check.command, processResult.stdout,
+                processResult.timedOut ? `${processResult.stderr}\nCheck timed out after ${check.timeoutMinutes} minutes.` : processResult.stderr);
             results.push({
                 command: check.command,
-                status: processResult.exitCode === 0 && !processResult.timedOut ? 'passed' : 'failed',
+                status: passed ? 'passed' : 'failed',
                 exitCode: processResult.exitCode,
                 durationSeconds: processResult.durationSeconds,
                 outputArtifact: stdoutPath,
                 stdoutTail: outputTail(processResult.stdout),
-                stderrTail: outputTail(processResult.stderr)
+                stderrTail: outputTail(processResult.stderr),
+                ...(failure && { failureSummary: failure.summary, failureSignature: failure.signature, failureLocations: failure.locations })
             });
             if (isSingleEditorFeature(context.loaded.contract) && (processResult.exitCode !== 0 || processResult.timedOut)) break;
         }
@@ -791,6 +815,24 @@ async function runValidation(context: RunContext): Promise<ValidationResult[]> {
     context.run.validationArtifact = artifact;
     await writeRunRecord(context.repoRoot, context.run);
     return results;
+}
+
+async function runBaselineCheck(context: RunContext, failed: ValidationResult): Promise<NonNullable<ValidationResult['baseline']>> {
+    const check = context.loaded.contract.requiredChecks.find(candidate => candidate.command === failed.command);
+    if (!check) return 'passed';
+    const worktreePath = path.join(context.run.worktreeRoot, 'baseline');
+    if (!existsSync(worktreePath)) await createWorktree(context.repoRoot, worktreePath, context.run.baseCommit);
+    const dir = path.join(context.run.artifactsDir, 'validation', 'baseline');
+    const result = await runValidationCommand(check.command, {
+        cwd: worktreePath,
+        timeoutMs: check.timeoutMinutes * 60_000,
+        stdoutPath: path.join(dir, `${check.id}.stdout.log`),
+        stderrPath: path.join(dir, `${check.id}.stderr.log`)
+    }, process.env.AGENT_LOOP_NPM_CACHE);
+    if (result.exitCode === 0 && !result.timedOut) return 'passed';
+    const baseline = summarizeValidationFailure(check.command, result.stdout, result.stderr);
+    await writeJson(path.join(dir, `${check.id}.json`), { signature: baseline.signature, summary: baseline.summary });
+    return baseline.signature === failed.failureSignature ? 'failed-same' : 'failed-different';
 }
 
 export async function ensureValidationClientDeclaration(
@@ -914,11 +956,15 @@ async function runReview(
 type CandidateVerdict = Pick<ReviewResult, 'decision' | 'findings' | 'summary' | 'advisories'> & Partial<Pick<ReviewResult, 'criteria'>>;
 type ValidationContract = Pick<TaskContract, 'requiredChecks' | 'acceptanceCriteria'>;
 
+export const EXTRA_VALIDATION_REPAIRS = 3;
+
 export function nextRepair(review: CandidateVerdict, validation: ValidationResult[], totalUsed: number,
-    reviewUsed: number, limit: number, reviewLimit?: number): 'validation' | 'review' | undefined {
+    reviewUsed: number, limit: number, reviewLimit?: number, validationProgress = false): 'validation' | 'review' | undefined {
     if (validation.some(r => r.status === 'failed')) {
+        if (validation.some(r => r.status === 'failed' && r.baseline && r.baseline !== 'passed')) return undefined;
         const used = reviewLimit === undefined ? totalUsed : totalUsed - reviewUsed;
-        return used < limit ? 'validation' : undefined;
+        // A repair that changed the failure is progress; allow a few more, bounded, instead of stopping at the base budget.
+        return used < limit || (validationProgress && used < limit + EXTRA_VALIDATION_REPAIRS) ? 'validation' : undefined;
     }
     if (review.decision !== 'changes-required' || !review.findings.length) return undefined;
     const available = reviewLimit === undefined ? totalUsed < limit : reviewUsed < reviewLimit;
@@ -950,8 +996,10 @@ function validationFindings(
         category: failure.command.includes('test') ? 'testing' : 'correctness',
         criterionIds: contract.acceptanceCriteria.map(criterion => criterion.id),
         rationale: `Required validation command failed: ${failure.command}`,
-        evidence: failure.stderrTail || failure.stdoutTail || `Exit code ${String(failure.exitCode)}`,
-        repassInstruction: `Fix the root cause of the failing command and rerun: ${failure.command}`
+        evidence: failure.failureSummary || [failure.stderrTail, failure.stdoutTail].filter(Boolean).join('\n') || `Exit code ${String(failure.exitCode)}`,
+        repassInstruction: failure.baseline === 'passed'
+            ? `This check passes on the unmodified base, so the candidate's changes cause the failure. Fix the root cause shown in the evidence and rerun: ${failure.command}`
+            : `Fix the root cause of the failing command and rerun: ${failure.command}`
     }));
 }
 
@@ -1053,10 +1101,11 @@ export function formatValidationSummary(validation: ValidationResult[]): string 
         `${result.status.toUpperCase()}: ${result.command}`,
         `exitCode=${String(result.exitCode)} durationSeconds=${result.durationSeconds.toFixed(1)}`,
         result.outputArtifact ? `fullOutput=${result.outputArtifact}` : '',
-        result.status === 'failed'
+        result.status === 'failed' && result.failureSummary ? `failure:\n${result.failureSummary}` : '',
+        result.status === 'failed' && !result.failureSummary
             ? formatValidationExcerpt('stderr', result.stderrTail)
             : '',
-        result.status === 'failed'
+        result.status === 'failed' && !result.failureSummary
             ? formatValidationExcerpt('stdout', result.stdoutTail)
             : ''
     ].filter(Boolean).join('\n')).join('\n\n');

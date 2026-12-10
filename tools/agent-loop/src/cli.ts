@@ -6,8 +6,21 @@ import {
     type ImplementationStage
 } from './orchestrator';
 import { describeImplementationFailure, IncompleteWorkersError } from './implementationDiagnostics';
+import { writeFailureBundle } from './failureBundle';
+import type { RunRecord } from './types';
 
 let stage: ImplementationStage = 'contract';
+let activeRun: RunRecord | undefined;
+const failureBundle = process.env.AGENT_LOOP_FAILURE_BUNDLE;
+
+async function saveFailureBundle(): Promise<void> {
+    if (!failureBundle || !activeRun) return;
+    try {
+        await writeFailureBundle(activeRun, failureBundle, stage);
+    } catch (error) {
+        console.error(`Could not save failure diagnostics: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
 const diagnosticsFile = process.env.AGENT_LOOP_DIAGNOSTICS_FILE;
 
 function recordDiagnostic(message: string): void {
@@ -39,6 +52,7 @@ async function main(): Promise<void> {
     const result = await runContract({
         contractPath,
         featureRun: command === 'run-feature',
+        onRunCreated: run => { activeRun = run; },
         onRecovery: (role, newOfflinePlan) => {
             recordDiagnostic(`Feature agent retrying worker: ${role}`);
             if (newOfflinePlan) recordDiagnostic(`Feature agent trying offline alternative: ${role}`);
@@ -55,6 +69,7 @@ async function main(): Promise<void> {
             ? 'Required validation did not pass within the retry budget.'
             : 'Independent review did not approve the change.');
         recordDiagnostic(`Feature agent blocked: ${reason}`);
+        await saveFailureBundle();
         process.exitCode = 2;
         return;
     }
@@ -86,7 +101,7 @@ function printUsage(): void {
     ].join('\n'));
 }
 
-main().catch(error => {
+main().catch(async error => {
     process.exitCode = 1;
     if (diagnosticsFile) {
         if (error instanceof IncompleteWorkersError && error.focus) recordDiagnostic(`Feature repair focus: ${error.focus}`);
@@ -94,4 +109,5 @@ main().catch(error => {
     } else {
         console.error(error instanceof Error ? error.stack ?? error.message : String(error));
     }
+    await saveFailureBundle();
 });

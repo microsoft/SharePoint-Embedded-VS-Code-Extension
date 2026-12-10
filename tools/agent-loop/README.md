@@ -144,14 +144,22 @@ use one editor for the implementation, regression coverage, and all review repai
 has the same total path scope as the previous two workers combined. Integration, offline
 validation, and independent read-only review still precede publication. An edit-scope stop
 is not a signal that the PM needs to provide more acceptance criteria. On the first failing
-required check, the editor receives the failure directly. The next revision starts the
+required check, the editor receives the failure directly: for Playwright, the failing test,
+its error, locator, and code frame (attachment paths and npm notices are dropped); for
+TypeScript and lint, the error lines. The next revision starts the
 checks again; only a candidate with all required results passing goes to independent review.
 GitHub feature runs allow 240 AI credits per worker session, 60 minutes per worker response,
 and a 240-minute agent-loop budget. A fresh worker session has its own credit ceiling; these
 are not 240 credits for the entire issue. The implementation job allows 270 minutes for
 setup, execution, and packaging. The Actions summary records the configured limits.
 GitHub feature contracts separately budget up to two failed-check repairs and two actionable
-independent-review repairs, all within the same wall-clock budget. The revised candidate
+independent-review repairs, all within the same wall-clock budget. A failed-check repair that
+changes the failure counts as progress and earns up to three more repairs. If the same failure
+survives a repair, the runner runs that check once on the unmodified base: if the base fails
+too, the run stops and reports a base or environment problem instead of blaming the candidate;
+if the base passes, the editor is told its change causes the failure. A stopped run uploads
+**failure diagnostics** (isolated check output, extracted failures, and the unreviewed
+candidate patch; no prompts or worker logs) and links them from the issue. The revised candidate
 must pass every gate and a fresh independent review. A genuine blocked verdict still stops.
 An unchanged edit-scope blocker
 does not spend retries repeating the same assignment. Other recoverable failures can retry
