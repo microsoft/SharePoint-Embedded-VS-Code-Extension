@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ext } from './utils/extensionVariables';
 import { AccountTreeViewProvider } from './views/treeview/account/AccountTreeViewProvider';
@@ -15,6 +16,7 @@ import { AuthenticationState } from './services/AuthenticationState';
 import { GraphAuthProvider } from './services/Auth';
 import { SpeUriHandler } from './services/UriHandler';
 import { registerMcpServerProvider } from './services/McpServerProvider';
+import { SpeMcpInstaller } from './services/SpeMcpInstaller';
 
 export async function activate(context: vscode.ExtensionContext) {
     // Keep the "Loading SharePoint Embedded..." view up until we've positively
@@ -42,7 +44,11 @@ export async function activate(context: vscode.ExtensionContext) {
     ext.outputChannel = vscode.window.createOutputChannel("SharePoint Embedded", { log: true });
     context.subscriptions.push(ext.outputChannel);
     context.subscriptions.push(TelemetryProvider.instance);
-    registerMcpServerProvider(context, ext.outputChannel);
+    const mcpInstaller = new SpeMcpInstaller(context.asAbsolutePath(path.join('out', 'mcp')),
+        path.join(context.globalStorageUri.fsPath, 'spe-mcp'));
+    const mcpDefinitionChanged = new vscode.EventEmitter<void>();
+    context.subscriptions.push(mcpDefinitionChanged);
+    registerMcpServerProvider(context, mcpInstaller, mcpDefinitionChanged.event);
 
     StorageProvider.init(
         new LocalStorageService(context.globalState),
@@ -113,6 +119,7 @@ export async function activate(context: vscode.ExtensionContext) {
     Commands.ExportPostmanConfig.register(context);
     Commands.CancelSignIn.register(context);
     Commands.Refresh.register(context);
+    Commands.InstallSpeMcp.register(context, mcpInstaller, () => mcpDefinitionChanged.fire());
 
     // Container Type Context Menu Commands
     Commands.CopyContainerTypeId.register(context);

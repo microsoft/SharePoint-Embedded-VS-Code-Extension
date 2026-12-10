@@ -54,7 +54,10 @@ import { EditGuestAppPermissions as _EditGuestAppPermissions } from './GuestApps
 import { RemoveGuestApp as _RemoveGuestApp } from './GuestApps/RemoveGuestApp';
 import { OpenSharePointAdminCenter as _OpenSharePointAdminCenter, OpenSharePointSite as _OpenSharePointSite } from './Tenant/OpenSharePointLinks';
 
+import { registerInstallSpeMcp } from './InstallSpeMcp';
+
 export namespace Commands {
+  export const InstallSpeMcp = { register: registerInstallSpeMcp };
   export const SignIn = _SignIn;
   export const SignOut = _SignOut;
   export const SwitchAccount = _SwitchAccount;

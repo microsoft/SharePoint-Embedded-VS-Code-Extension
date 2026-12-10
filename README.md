@@ -13,7 +13,17 @@ The SharePoint Embedded Visual Studio Code extension helps developers create, co
 1. Select **"Install"** and the SharePoint Embedded icon will appear on the activity bar.
 1. Select the icon to open the SharePoint Embedded view and create a container type with the billing method you need.
 
-The extension also includes the SharePoint Embedded MCP server. In VS Code 1.101 or later, it is registered automatically with GitHub Copilot Chat when the extension is installed. The server runs from the extension package and does not require a separate `npm`, `npx`, or global MCP server installation. Sign in to the Azure CLI with `az login --allow-no-subscriptions` before using bootstrap-mode provisioning tools.
+### Install or update SharePoint Embedded MCP
+
+In VS Code 1.101 or later, the extension registers **SharePoint Embedded** with GitHub Copilot Chat. You can use the bundled server without installing npm, or install the latest npm release without waiting for an extension update:
+
+1. Select **Install / Update SPE MCP** in the SharePoint Embedded welcome view, or run **SharePoint Embedded: Install / Update SPE MCP** from the Command Palette.
+2. Review the current version and the version npm marks as `latest`. Select the offered version to install it, or press **Escape** to keep your current setup. Installation requires `npm` and a compatible `node` executable on the VS Code extension host's `PATH` (on the remote host for remote workspaces). The installer checks the Node.js version SPE MCP will launch with, which may differ from the version npm uses.
+3. After installation, use **MCP: List Servers** to start or restart **SharePoint Embedded** and review any VS Code trust prompt. The install action doesn't start the server, sign you in, or grant permissions. Sign in to the Azure CLI with `az login --allow-no-subscriptions` before using bootstrap-mode provisioning tools.
+
+The action uses npm on the extension host for both the lookup and download, honoring its user/global configuration and environment, including proxies and certificates. For `@microsoft/spe-mcp`, npm's `@microsoft:registry` takes precedence over `registry`. To use a different registry for SPE MCP and as the default registry for its dependencies, set `sharepointEmbedded.speMcp.registry` in VS Code's user settings (remote settings if applicable). Dependencies with an npm scope-specific registry still use that registry. Leave the extension setting blank to follow npm for the entire install. Use a registry you trust; specify an HTTP(S) registry URL without credentials and configure registry authentication in npm, not in VS Code settings. Workspace `.npmrc` files aren't used for this extension-wide installation. The downloaded package must match the SHA-512 integrity value advertised by the registry for the offered release.
+
+No configuration migration is required for the bundled server. The action installs the selected version in the extension's storage and reuses the same VS Code server entry. VS Code's MCP install link would create a separate entry rather than update this extension-provided one. The action doesn't edit user or workspace MCP configuration or touch separately configured servers. If you already configured another SPE MCP server manually, use **MCP: List Servers** to manage that entry separately. Cancelling or a failed install leaves the previous selection in place. An installed version stays selected across extension updates, and npm is checked only when you invoke the action. If another VS Code window still shows the previous version, reload that window before using the new one.
 
 ### Sign in
 

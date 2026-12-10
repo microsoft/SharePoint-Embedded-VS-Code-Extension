@@ -1,4 +1,7 @@
 {
+    "configuration.speMcp.registry": "Optional HTTP(S) registry URL for SPE MCP, also used as the default registry for its dependencies. Scope-specific npm registry settings still apply to dependencies. Leave empty to use npm configuration on the extension host. Do not include credentials in the URL.",
+    "commands.spe.installSpeMcp": "SharePoint Embedded: Install / Update SPE MCP",
+    "viewsWelcome.spe.installSpeMcp": "[Install / Update SPE MCP](command:spe.installSpeMcp)",
     "commands.spe.login": "SharePoint Embedded: Login to AAD",
     "commands.spe.signOut": "SharePoint Embedded: Sign out account",
     "commands.spe.switchAccount": "Switch Account",
