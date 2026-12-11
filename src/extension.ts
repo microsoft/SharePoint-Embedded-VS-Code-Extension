@@ -74,38 +74,20 @@ export async function activate(context: vscode.ExtensionContext) {
     // Register URI handler for deep links
     context.subscriptions.push(vscode.window.registerUriHandler(new SpeUriHandler()));
 
-    // Subscribe to authentication state changes for development tree view
-    AuthenticationState.subscribe({
-        onBeforeSignIn: () => {
-            // Lock tree to return [] before isLoggingIn makes it visible
-            DevelopmentTreeViewProvider.getInstance().emptyTree();
-        },
-        onSignIn: async () => {
-            const devTree = DevelopmentTreeViewProvider.getInstance();
-            devTree.clearRootItems();
-            devTree.refresh();
-            // Wait for tree to load new data before making view visible
-            await devTree.getChildren();
-            await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', true);
-            // Compat: set spe:isAdmin for stale cached package.json from <= 1.0.2
-            // where the dev view used when: "spe:isAdmin". No-op after window reload.
-            await vscode.commands.executeCommand('setContext', 'spe:isAdmin', true);
-            // Now that the dev tree is ready, flip account node from spinner to username
-            AccountTreeViewProvider.getInstance().m365AccountNode.showReady();
-        },
-        onSignOut: () => {
-            // Empty tree while still visible so VS Code's cache clears
-            DevelopmentTreeViewProvider.getInstance().emptyTree();
-            // Compat: clear spe:isAdmin for stale cached package.json from <= 1.0.2
-            vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
-        }
-    });
+    const authTreeListener = DevelopmentTreeViewProvider.getInstance().createAuthStateListener(
+        () => AccountTreeViewProvider.getInstance().m365AccountNode.showReady()
+    );
+    AuthenticationState.subscribe(authTreeListener);
+    context.subscriptions.push({ dispose: () => AuthenticationState.unsubscribe(authTreeListener) });
 
     // Register ALL commands before initialize() so they work even if
     // initialize() hangs due to stale auth sessions from the old extension.
     Commands.SignIn.register(context);
     Commands.SignOut.register(context);
     Commands.SwitchAccount.register(context);
+    Commands.EditAccountLabel.register(context);
+    Commands.SortAccountsByAdmin.register(context);
+    Commands.SortAccountsByLabel.register(context);
     Commands.CreateContainerType.register(context);
     Commands.CreateTrialContainerType.register(context);
     Commands.CreatePaidContainerType.register(context);
@@ -189,7 +171,8 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.authentication.onDidChangeSessions(async (e) => {
             if (e.provider.id === 'microsoft') {
-                if (isProcessingSessionChange) { return; }
+                AccountTreeViewProvider.getInstance().refresh();
+                if (isProcessingSessionChange || AuthenticationState.isSigningIn()) { return; }
                 isProcessingSessionChange = true;
                 try {
                     const graphAuth = GraphAuthProvider.getInstance();
@@ -197,9 +180,11 @@ export async function activate(context: vscode.ExtensionContext) {
                         try {
                             await graphAuth.getToken([], false);
                         } catch {
-                            // Session no longer valid — trigger extension sign-out
-                            await AuthenticationState.signOut();
-                            DevelopmentTreeViewProvider.getInstance().refresh();
+                            // An in-flight check of the old session must not sign out its replacement.
+                            if (!AuthenticationState.isSigningIn() && GraphAuthProvider.getInstance() === graphAuth) {
+                                await AuthenticationState.signOut();
+                                DevelopmentTreeViewProvider.getInstance().refresh();
+                            }
                         }
                     }
                 } finally {

@@ -132,7 +132,7 @@
         {
           "id": "spe-accounts",
           "name": "Account",
-          "when": "spe:isLoggedIn || spe:isLoggingIn"
+          "when": "spe:isLoggedIn || spe:isLoggingIn || spe:signInReady"
         },
         {
           "id": "spe-development",
@@ -217,7 +217,38 @@
           "group": "1@3"
         }
       ],
+      "commandPalette": [
+        {
+          "command": "spe.editAccountLabel",
+          "when": "false"
+        },
+        {
+          "command": "spe.sortAccountsByAdmin",
+          "when": "false"
+        },
+        {
+          "command": "spe.sortAccountsByLabel",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "spe.sortAccountsByAdmin",
+          "when": "view == spe-accounts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "spe.sortAccountsByLabel",
+          "when": "view == spe-accounts",
+          "group": "navigation@2"
+        }
+      ],
       "view/item/context": [
+        {
+          "command": "spe.editAccountLabel",
+          "when": "view == spe-accounts && viewItem == spe:accountEntry || view == spe-accounts && viewItem == signedinM365",
+          "group": "inline@3"
+        },
         {
           "command": "spe.switchAccount",
           "when": "view == spe-accounts && viewItem == signedinM365",
@@ -459,6 +490,21 @@
         "command": "spe.switchAccount",
         "title": "%commands.spe.switchAccount%",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "spe.editAccountLabel",
+        "title": "%commands.spe.editAccountLabel%",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "spe.sortAccountsByAdmin",
+        "title": "%commands.spe.sortAccountsByAdmin%",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "spe.sortAccountsByLabel",
+        "title": "%commands.spe.sortAccountsByLabel%",
+        "icon": "$(tag)"
       },
       {
         "command": "spe.cancelSignIn",

@@ -166,9 +166,11 @@ test.describe('AC-04 — refresh invalidates continuation state', () => {
 
         await view.openContainer('Nav Container');
         await view.openFolder('Deep');
+
+        // The breadcrumb can render before the first page; let it settle before loadMore counts rows.
+        await expect.poll(() => view.rowNames().then((r) => r.length)).toBe(PAGE_SIZE);
         await view.loadMore();
-        const inFolder = await view.rowNames();
-        expect(inFolder).toHaveLength(PAGE_SIZE * 2);
+        await expect.poll(() => view.rowNames().then((r) => r.length)).toBe(PAGE_SIZE * 2);
 
         await view.breadcrumbTo(1);
 

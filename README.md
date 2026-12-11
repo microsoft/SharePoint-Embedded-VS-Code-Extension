@@ -23,6 +23,13 @@ If you don't already have a tenant, you can get a tenant through the [Microsoft 
 
 ![Install](./readme-images/n2vsx-signin.png)
 
+In **SharePoint Embedded > Account**, select an account row to switch to it. An account
+with no known tenant shows only its admin UPN until you sign in to it. Use **Edit Account
+Label** on a row to give it a name, or clear the label to remove it. Use **Sort by Admin**
+or **Sort by Label** in the Account toolbar to reorder the other accounts without moving
+the active account. The extension remembers the labels and signed-in account/tenant pairs
+across restarts.
+
 ## Open a container from another application
 
 With VS Code and this extension installed, an **Open in VS Code** button can link to:

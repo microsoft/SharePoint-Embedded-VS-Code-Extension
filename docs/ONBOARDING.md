@@ -474,8 +474,8 @@ When VS Code loads the extension, `activate()` runs:
    - AccountTreeViewProvider → "spe-accounts" view
    - DevelopmentTreeViewProvider → "spe-development" view
 6. Subscribe to AuthenticationState changes:
-   - onSignIn → refresh DevelopmentTreeViewProvider
-   - onSignOut → refresh DevelopmentTreeViewProvider
+   - onSignIn → load DevelopmentTreeViewProvider before showing the signed-in account
+   - onSignOut or onSignInFailed → empty DevelopmentTreeViewProvider and invalidate its pending root load
 7. Initialize AuthenticationState (check if already signed in)
 8. Register all commands (50+ commands via Commands.*.register(context))
 ```

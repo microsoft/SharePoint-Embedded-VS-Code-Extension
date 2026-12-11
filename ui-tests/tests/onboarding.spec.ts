@@ -201,9 +201,11 @@ test.describe('AC-17 — first-container onboarding', () => {
         await expect(cta).toHaveCount(0);
 
         await view.breadcrumbTo(0);
-        // Visible at the top on returning to the list, without a manual refresh.
+        // Returning to an initially empty root can reload the list after first rendering the
+        // local row. Retry the order check as well as visibility, without a manual refresh.
         await expect(view.row('My First Container')).toBeVisible({ timeout: 15_000 });
-        expect((await view.rowNames())[0]).toBe('My First Container');
+        await expect.poll(async () => (await view.rowNames())[0], { timeout: 15_000 })
+            .toBe('My First Container');
         await expect(cta).toHaveCount(0);
 
         // ...and usable straight away.

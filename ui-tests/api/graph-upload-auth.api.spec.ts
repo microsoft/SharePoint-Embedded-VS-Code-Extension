@@ -3,30 +3,18 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { Blob } from 'buffer';
 import type { AuthenticationGetSessionOptions } from 'vscode';
 import { createTemporaryGraphUpload } from '../../src/services/StorageExplorer/temporaryGraphUpload';
 import type { NetworkRequest } from '../../src/services/StorageExplorer/protocol';
 import { mockModuleFor } from '../helpers/mock/moduleStub';
-import { installVscodeStub } from '../helpers/mock/vscodeStub';
+import { test } from '../helpers/mock/vscodeAuthFixture';
 
-installVscodeStub();
 const requests: AuthenticationGetSessionOptions[] = [];
 let available = true;
 let currentAccountId = 'account';
 let onGetSession = (): void => {};
-mockModuleFor('services/Auth/VSCodeAuthProvider.ts', 'vscode', {
-    authentication: {
-        getSession: async (_provider: string, _scopes: string[], options: AuthenticationGetSessionOptions) => {
-            requests.push(options);
-            onGetSession();
-            return available
-                ? { accessToken: 'test-only-token', account: { id: 'account', label: 'test@example.test' } }
-                : undefined;
-        },
-    },
-});
 mockModuleFor('services/StorageExplorer/graphClient.ts', 'vscode', {
     l10n: { t: (message: string) => message },
 });
@@ -45,11 +33,20 @@ mockModuleFor('services/StorageExplorer/graphClient.ts', '../Auth', { VSCodeAuth
 const { createGraphClient }: typeof import('../../src/services/StorageExplorer/graphClient') =
     require('../../src/services/StorageExplorer/graphClient');
 
-test.beforeEach(() => {
+test.beforeEach(({ mockMicrosoftAuth }) => {
     requests.length = 0;
     available = true;
     currentAccountId = 'account';
     onGetSession = () => {};
+    mockMicrosoftAuth({
+        getSession: async (_provider, _scopes, options) => {
+            requests.push(options);
+            onGetSession();
+            return available
+                ? { accessToken: 'test-only-token', account: { id: 'account', label: 'test@example.test' }, id: 'test-session', scopes: [] }
+                : undefined;
+        },
+    });
 });
 
 test('silent upload token acquisition pins the account and cannot request sign-in UI', async () => {

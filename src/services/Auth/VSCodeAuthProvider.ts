@@ -140,6 +140,7 @@ export class VSCodeAuthProvider {
             );
 
             if (session) {
+                this.validateSession(session, account);
                 this._currentSession = session;
                 return session.accessToken;
             }
@@ -160,6 +161,16 @@ export class VSCodeAuthProvider {
         return this._currentSession?.accessToken;
     }
 
+    public static getAccounts(): Thenable<readonly vscode.AuthenticationSessionAccountInformation[]> {
+        return vscode.authentication.getAccounts(VSCodeAuthProvider.PROVIDER_ID);
+    }
+
+    protected validateSession(session: vscode.AuthenticationSession, account?: vscode.AuthenticationSessionAccountInformation): void {
+        if (account && session.account.id !== account.id) {
+            throw new Error(vscode.l10n.t('Microsoft sign-in did not return the requested account. Try switching again.'));
+        }
+    }
+
     /**
      * Sign in and create a new authentication session
      */
@@ -171,14 +182,15 @@ export class VSCodeAuthProvider {
                 Promise.resolve(vscode.authentication.getSession(
                     VSCodeAuthProvider.PROVIDER_ID,
                     scopes,
-                    { createIfNone: true, clearSessionPreference: true, account }
+                    account ? { createIfNone: true, account } : { createIfNone: true, clearSessionPreference: true }
                 ))
             );
-            
+
             if (!session) {
                 throw new Error('Failed to create authentication session');
             }
-            
+
+            this.validateSession(session, account);
             this._currentSession = session;
             return session;
         } catch (error) {

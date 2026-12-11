@@ -17,8 +17,9 @@ export class SignIn extends Command {
     // Command handler
     public static async run(): Promise<void> {
         try {
-            await AuthenticationState.signIn();
-            TelemetryProvider.instance.send(new SignInEvent());
+            if (await AuthenticationState.signIn()) {
+                TelemetryProvider.instance.send(new SignInEvent());
+            }
         } catch (error: any) {
             const errorMessage = error?.message || String(error);
             const message = errorMessage.includes('platform_broker_error')

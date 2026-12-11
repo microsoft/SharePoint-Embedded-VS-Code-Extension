@@ -3,110 +3,80 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as vscode from "vscode";
-import { DynamicNode } from "../DynamicNode";
-import { AuthenticationState, AuthStateChangeListener, AuthenticatedAccount } from "../../../services/AuthenticationState";
-import { AccountTreeViewProvider } from "./AccountTreeViewProvider";
+import * as vscode from 'vscode';
+import { guidSchema } from '../../../models/schemas/shared';
+import type { AccountEntry } from '../../../services/Auth/AccountDirectory';
+import { AuthenticationState, AuthStateChangeListener, AuthenticatedAccount } from '../../../services/AuthenticationState';
+import { DynamicNode } from '../DynamicNode';
+import { showAccountDetails } from './AccountEntryNode';
 
 export class M365AccountNode extends DynamicNode implements AuthStateChangeListener {
-  private static readonly _signingInLabel = "Signing into your account...";
-  private static readonly _loadingLabel = "Loading your data...";
-  private _pendingAccount: AuthenticatedAccount | undefined;
+    private _pendingAccount: AuthenticatedAccount | undefined;
+    public account: AccountEntry | undefined;
+    public visible = false;
 
-  constructor(private _eventEmitter: vscode.EventEmitter<DynamicNode | undefined | void>) {
-    super(M365AccountNode._signingInLabel);
-    AuthenticationState.subscribe(this);
-    this.iconPath = new vscode.ThemeIcon("loading~spin");
-    this.collapsibleState = vscode.TreeItemCollapsibleState.None;
-    this.contextValue = "signingInM365";
-    this._initializeState();
-  }
+    public constructor(private readonly _refresh: () => void) {
+        super(vscode.l10n.t('Signing into your account...'), vscode.TreeItemCollapsibleState.None);
+        this.id = 'spe-current-account';
+        AuthenticationState.subscribe(this);
+    }
 
-  private async _initializeState(): Promise<void> {
-    try {
-      const result = await Promise.race([
-        AuthenticationState.isSignedIn(),
-        new Promise<boolean>((_, reject) =>
-          setTimeout(() => reject(new Error('Init check timed out')), 10_000)
-        )
-      ]);
-      if (result) {
-        const account = await AuthenticationState.getCurrentAccount();
-        if (account) {
-          // During init, show the username immediately (tree view
-          // is already being loaded by AuthenticationState.initialize)
-          this._showSignedIn(account);
-          return;
+    public onBeforeSignIn(): void {
+        this._pendingAccount = undefined;
+        this._showLoading(vscode.l10n.t('Signing into your account...'));
+    }
+
+    public onSignIn(account: AuthenticatedAccount): void {
+        this._pendingAccount = account;
+        this._showLoading(vscode.l10n.t('Loading your data...'));
+    }
+
+    public showReady(): void {
+        const account = this._pendingAccount;
+        if (!account) { return; }
+        this._pendingAccount = undefined;
+        this.label = account.username;
+        this.iconPath = new vscode.ThemeIcon('accounts-view-bar-icon');
+        this.contextValue = 'signedinM365';
+        const tenant = guidSchema.safeParse(account.tenantId);
+        this.setAccount({ id: account.id, username: account.username, tenantId: tenant.data?.toLowerCase(), label: '' });
+        this._refresh();
+    }
+
+    public setAccount(account: AccountEntry): void {
+        this.account = account;
+        showAccountDetails(this, account);
+    }
+
+    public onSignInFailed(): void {
+        this._pendingAccount = undefined;
+        this.visible = false;
+        this.account = undefined;
+        this._refresh();
+    }
+
+    public onSignOut(): void {
+        if (AuthenticationState.isSigningIn()) {
+            this.onBeforeSignIn();
+        } else {
+            this.onSignInFailed();
         }
-      }
-    } catch (error) {
-      console.error('[M365AccountNode] _initializeState failed:', error);
     }
-    // Not signed in or timed out — notify failure to reset UI
-    this.onSignInFailed();
-  }
 
-  public onBeforeSignIn(): void {
-    this._pendingAccount = undefined;
-    this.label = M365AccountNode._signingInLabel;
-    this.iconPath = new vscode.ThemeIcon("loading~spin");
-    this.contextValue = "signingInM365";
-    AccountTreeViewProvider.getInstance().refresh();
-  }
+    public getChildren(): DynamicNode[] { return []; }
+    public getTreeItem(): vscode.TreeItem { return this; }
 
-  public onSignIn(account: AuthenticatedAccount): void {
-    // Don't show the username yet — keep the spinner with a loading message
-    // until the dev tree is ready. extension.ts calls showReady() after tree loads.
-    this._pendingAccount = account;
-    this.label = M365AccountNode._loadingLabel;
-    this.iconPath = new vscode.ThemeIcon("loading~spin");
-    this.contextValue = "signingInM365";
-    AccountTreeViewProvider.getInstance().refresh();
-  }
-
-  /**
-   * Called by extension.ts after the dev tree has finished loading.
-   * Transitions from the loading spinner to showing the username.
-   */
-  public showReady(): void {
-    if (this._pendingAccount) {
-      this._showSignedIn(this._pendingAccount);
-      this._pendingAccount = undefined;
+    public dispose(): void {
+        AuthenticationState.unsubscribe(this);
     }
-  }
 
-  public onSignInFailed(): void {
-    this._pendingAccount = undefined;
-    this.label = M365AccountNode._signingInLabel;
-    this.iconPath = new vscode.ThemeIcon("loading~spin");
-    this.contextValue = "signingInM365";
-    AccountTreeViewProvider.getInstance().refresh();
-  }
-
-  public onSignOut(): void {
-    this._pendingAccount = undefined;
-    this.label = M365AccountNode._signingInLabel;
-    this.iconPath = new vscode.ThemeIcon("loading~spin");
-    this.contextValue = "signingInM365";
-    AccountTreeViewProvider.getInstance().refresh();
-  }
-
-  public getChildren(): vscode.ProviderResult<DynamicNode[]> {
-    return [this];
-  }
-
-  public getTreeItem(): vscode.TreeItem | Promise<vscode.TreeItem> {
-    return this;
-  }
-
-  private _showSignedIn(account: AuthenticatedAccount): void {
-    this.label = account.username;
-    this.iconPath = new vscode.ThemeIcon('accounts-view-bar-icon');
-    this.contextValue = "signedinM365";
-    AccountTreeViewProvider.getInstance().refresh();
-  }
-
-  dispose(): void {
-    AuthenticationState.unsubscribe(this);
-  }
+    private _showLoading(label: string): void {
+        this.visible = true;
+        this.label = label;
+        this.iconPath = new vscode.ThemeIcon('loading~spin');
+        this.contextValue = 'signingInM365';
+        this.account = undefined;
+        showAccountDetails(this);
+        this._refresh();
+    }
 }

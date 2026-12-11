@@ -6,7 +6,9 @@
 import * as vscode from 'vscode';
 import { decodeJwt, checkJwtForGlobalAdmin } from '../utils/token';
 import { Perf } from '../utils/Perf';
+import { guidSchema } from '../models/schemas/shared';
 import { GraphAuthProvider, ARMAuthProvider, AppAuthProviderFactory } from './Auth';
+import { AccountDirectory, AccountEntry, accountEntryKey } from './Auth/AccountDirectory';
 import { clearPendingCreatedContainers } from './StorageExplorer/pendingCreatedContainers';
 
 /**
@@ -37,7 +39,7 @@ export interface AuthenticatedAccount {
  */
 export interface AuthStateChangeListener {
     onBeforeSignIn?(): void;
-    onSignIn?(account: AuthenticatedAccount): void | Promise<void>;
+    onSignIn?(account: AuthenticatedAccount, signal?: AbortSignal): void | Promise<void>;
     onSignInFailed?(): void;
     onSignOut?(): void;
 }
@@ -157,32 +159,56 @@ export class AuthenticationState {
      * The sign-in can be cancelled via `cancelSignIn()` and will auto-timeout
      * after `_SIGN_IN_TIMEOUT_MS` milliseconds.
      */
-    public static async signIn(): Promise<AuthenticatedAccount | undefined> {
-        if (AuthenticationState._isSigningIn) {
-            return undefined;
-        }
+    public static signIn(): Promise<AuthenticatedAccount | undefined> {
+        return AuthenticationState._signIn(false);
+    }
 
+    public static switchAccount(target?: AccountEntry): Promise<AuthenticatedAccount | undefined> {
+        const current = AuthenticationState._currentAccount;
+        if (target && current && accountEntryKey(current.id, current.tenantId) === accountEntryKey(target.id, target.tenantId)) {
+            return Promise.resolve(current);
+        }
+        return AuthenticationState._signIn(true, target);
+    }
+
+    private static async _signIn(switching: boolean, target?: AccountEntry): Promise<AuthenticatedAccount | undefined> {
+        if (AuthenticationState._isSigningIn) { return undefined; }
+
+        const controller = new AbortController();
+        let sessionPublished = false;
         try {
             AuthenticationState._isSigningIn = true;
-            AuthenticationState._signInAbortController = new AbortController();
+            AuthenticationState._signInAbortController = controller;
             Perf.beginSession('interactive sign-in');
             AuthenticationState._notifyBeforeSignIn();
 
-            const graphAuth = GraphAuthProvider.getInstance();
-
-            // Race the sign-in against cancellation and timeout
+            if (switching) {
+                await AuthenticationState._signOut(controller.signal);
+                if (controller.signal.aborted) { return undefined; }
+            }
+            // Keep a targeted session out of the shared provider until sign-in
+            // confirms the requested identity. A cancelled request may still complete in VS Code.
+            const graphAuth = target ? new GraphAuthProvider(target.tenantId) : GraphAuthProvider.getInstance();
+            const hint = target && { id: target.id, label: target.username };
             const session = await AuthenticationState._raceWithAbort(
-                graphAuth.signIn(),
-                AuthenticationState._signInAbortController.signal,
+                graphAuth.signIn(undefined, hint),
+                controller.signal,
                 AuthenticationState._SIGN_IN_TIMEOUT_MS
             );
+            if (controller.signal.aborted) { return undefined; }
 
-            if (!session) {
-                throw new Error('Failed to create authentication session');
-            }
-
-            // Get additional account info from token
             const decodedToken = decodeJwt(session.accessToken);
+            if (target) {
+                const tenant = guidSchema.safeParse(decodedToken.tid);
+                if (!tenant.success) {
+                    throw new Error(vscode.l10n.t('Microsoft sign-in did not identify a tenant. Try switching again.'));
+                }
+                if (tenant.data.toLowerCase() === AuthenticationState._MICROSOFT_CONSUMER_TENANT_ID) {
+                    throw new Error(vscode.l10n.t('SharePoint Embedded requires a Microsoft 365 work or school account.'));
+                }
+                GraphAuthProvider.useSignedInProvider(graphAuth, tenant.data);
+                ARMAuthProvider.getInstance(tenant.data);
+            }
 
             const account: AuthenticatedAccount = {
                 id: session.account.id,
@@ -194,44 +220,64 @@ export class AuthenticationState {
             };
 
             AuthenticationState._currentAccount = account;
+            sessionPublished = true;
 
-            // Await listeners (extension.ts loads tree data and sets spe:isLoggedIn)
-            // BEFORE clearing isLoggingIn — prevents welcome-view flash.
-            await AuthenticationState._notifySignIn(account);
+            // Wait for the tree listener to set spe:isLoggedIn before clearing
+            // isLoggingIn so the welcome view does not flash.
+            await AuthenticationState._notifySignIn(account, controller.signal);
+            if (controller.signal.aborted) { return undefined; }
             vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', false);
 
             return account;
         } catch (error) {
+            // Cancellation already cleared the session and UI. A new switch may
+            // have started, so the old attempt must not perform failure cleanup.
+            if (controller.signal.aborted) { return undefined; }
             console.error('Sign in failed:', error);
+            if (switching) {
+                AuthenticationState._resetProviders();
+                AuthenticationState._currentAccount = undefined;
+                if (sessionPublished) { AuthenticationState._notifySignOut(); }
+                vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
+                vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
+            }
             AuthenticationState._notifySignInFailed();
             vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', false);
             throw error;
         } finally {
-            AuthenticationState._isSigningIn = false;
-            AuthenticationState._signInAbortController = undefined;
-            // The dev tree keeps fetching after this point (VS Code asks for the
-            // container-type children once the view is visible), so close the perf
-            // session on an idle window rather than here.
-            Perf.endSessionWhenIdle();
+            if (AuthenticationState._signInAbortController === controller) {
+                AuthenticationState._isSigningIn = false;
+                AuthenticationState._signInAbortController = undefined;
+                // The dev tree keeps fetching as it becomes visible.
+                Perf.endSessionWhenIdle();
+            }
         }
     }
 
     /**
      * Cancel an in-flight sign-in operation.
-     * Aborts the pending promise, resets internal state, and notifies listeners.
+     * Clears the published session and prevents unfinished work from updating the UI.
      */
     public static cancelSignIn(): void {
-        if (AuthenticationState._signInAbortController) {
-            AuthenticationState._signInAbortController.abort();
-            AuthenticationState._signInAbortController = undefined;
-        }
-        AuthenticationState._isSigningIn = false;
+        if (!AuthenticationState._abortSignIn()) { return; }
+        AuthenticationState._resetProviders();
         AuthenticationState._currentAccount = undefined;
         AuthenticationState._notifySignInFailed();
         vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', false);
         vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
         // Compat: clear spe:isAdmin for stale cached package.json from <= 1.0.2
         vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
+    }
+
+    private static _abortSignIn(): boolean {
+        const controller = AuthenticationState._signInAbortController;
+        if (!controller) { return false; }
+        // Release the lock without waiting for the old authentication or tree load.
+        AuthenticationState._signInAbortController = undefined;
+        AuthenticationState._isSigningIn = false;
+        controller.abort();
+        Perf.endSessionWhenIdle();
+        return true;
     }
 
     /**
@@ -291,40 +337,51 @@ export class AuthenticationState {
         // Reset every auth singleton so none keeps a session/config pinned to the
         // previous tenant. Without this, ARM and per-app (FileStorageContainer)
         // calls could continue against the old tenant after a deep-link switch.
-        GraphAuthProvider.resetInstance();
-        ARMAuthProvider.resetInstance();
-        AppAuthProviderFactory.clearAll();
-        clearPendingCreatedContainers();
+        if (AuthenticationState._isSigningIn) { return undefined; }
+        AuthenticationState._resetProviders();
         GraphAuthProvider.getInstance(tenantId);
         ARMAuthProvider.getInstance(tenantId);
         return await AuthenticationState.signIn();
+    }
+
+    private static _resetProviders(): void {
+        GraphAuthProvider.resetInstance(); // also resets GraphProvider
+        ARMAuthProvider.resetInstance();
+        AppAuthProviderFactory.clearAll();
+        clearPendingCreatedContainers();
     }
 
     /**
      * Sign out
      */
     public static async signOut(): Promise<void> {
+        // Unlike the sign-out step inside a switch, an explicit sign-out
+        // must prevent the pending authentication or tree load from publishing.
+        const aborted = AuthenticationState._abortSignIn();
+        await Promise.all([
+            AuthenticationState._signOut(),
+            aborted ? vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', false) : undefined,
+        ]);
+    }
+
+    private static async _signOut(signal?: AbortSignal): Promise<void> {
         try {
             const graphAuth = GraphAuthProvider.getInstance();
             await graphAuth.signOut();
+            if (signal?.aborted) { return; }
 
-            // Reset all auth singletons so the next sign-in creates fresh instances
-            // (prevents stale data from the old account leaking through)
-            GraphAuthProvider.resetInstance(); // also resets GraphProvider
-            ARMAuthProvider.resetInstance();
-            AppAuthProviderFactory.clearAll();
-            clearPendingCreatedContainers();
+            AuthenticationState._resetProviders();
 
             AuthenticationState._currentAccount = undefined;
 
             // Notify listeners so they can empty the tree.
             AuthenticationState._notifySignOut();
 
-            // Note: do NOT touch spe:isLoggingIn here — SwitchAccount sets it
-            // to true before calling signOut() to suppress the welcome view.
-            await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
             // Compat: clear spe:isAdmin for stale cached package.json from <= 1.0.2
             vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
+            // Leave isLoggingIn set during a switch to suppress the welcome view.
+            await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
+            if (signal?.aborted) { return; }
             // Signed out — the welcome view should offer sign-in (not "Loading...").
             AuthenticationState._setSignInReady(true);
 
@@ -448,11 +505,18 @@ export class AuthenticationState {
         vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', true);
     }
 
-    private static async _notifySignIn(account: AuthenticatedAccount): Promise<void> {
+    private static async _notifySignIn(account: AuthenticatedAccount, signal?: AbortSignal): Promise<void> {
+        try {
+            await AccountDirectory.getInstance().remember(account);
+        } catch {
+            if (signal?.aborted) { return; }
+            void vscode.window.showWarningMessage(vscode.l10n.t('Could not save this account to the switcher. Try signing in again to save it.'));
+        }
         const promises: (void | Promise<void>)[] = [];
         for (const listener of AuthenticationState._listeners) {
+            if (signal?.aborted) { break; }
             if (listener.onSignIn) {
-                promises.push(listener.onSignIn(account));
+                promises.push(listener.onSignIn(account, signal));
             }
         }
         await Promise.all(promises);
