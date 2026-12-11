@@ -228,6 +228,8 @@ jobs:
           if (( agent_status != 0 )) && [[ -s "$AGENT_LOOP_FAILURE_BUNDLE/summary.json" ]]; then
             printf 'failure-bundle=true\n' >> "$GITHUB_OUTPUT"
           fi
+          grep -E '^Could not save (failure diagnostics|worker reasons):' "$RUNNER_TEMP/feature-agent-errors.log" | head -n 5 |
+            sed 's/^/::warning::/' || true
           worker_retries=0
           offline_plans=0
           diagnostic=''

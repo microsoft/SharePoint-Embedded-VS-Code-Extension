@@ -681,13 +681,16 @@ test('a stopped run explains blocked criteria and review findings in reasons.md'
             { id: 'AC-02', status: 'blocked', evidence: 'VS Code does not expose tenant IDs for existing sessions.' }],
         risks: ['Labels are machine-scoped.'], approvalRequests: [] }));
     const reviewResult = path.join(artifactsDir, 'review', 'result.json');
+    const crashed = path.join(artifactsDir, 'workers', 'implementer-repass-4', 'failure.json');
+    await mkdir(path.dirname(crashed), { recursive: true });
+    await writeFile(crashed, JSON.stringify({ workerId: 'implementer-repass-4', status: 'failed', error: 'SDK session ended.' }));
     await mkdir(path.dirname(reviewResult), { recursive: true });
     await writeFile(reviewResult, JSON.stringify({ workerId: 'reviewer', reviewedCommit: 'abc', decision: 'changes-required',
         summary: 'AC-02 lacks evidence.', criteria: [{ id: 'AC-02', status: 'not-satisfied', evidence: 'No restart scenario.' }],
         findings: [{ id: 'F-1', severity: 'high', category: 'testing', criterionIds: ['AC-02'],
             rationale: 'Restart is not exercised.', evidence: 'x', repassInstruction: 'Add a restart scenario.' }] }));
     const run = { taskId: 'github-issue-91', runId: 'run', phase: 'failed', repass: 3, baseCommit: 'base', artifactsDir,
-        repoRoot: root, workers: [{ resultArtifact: workerResult }, { resultArtifact: path.join(root, 'missing.json') }],
+        repoRoot: root, workers: [{ resultArtifact: workerResult }, { resultArtifact: crashed }, { resultArtifact: path.join(root, 'missing.json') }],
         reviewArtifacts: [reviewResult] } as unknown as RunRecord;
     const bundle = path.join(root, 'bundle');
     await writeFailureBundle(run, bundle, 'repass');
@@ -698,7 +701,8 @@ test('a stopped run explains blocked criteria and review findings in reasons.md'
     assert.doesNotMatch(reasons, /AC-01/);
     assert.match(reasons, /F-1 high testing \(AC-02\): Restart is not exercised\.\n  Requested change: Add a restart scenario\./);
     assert.doesNotMatch(reasons, /private prompt/);
+    assert.match(reasons, /implementer-repass-4 \(worker\): failed\n\nError: SDK session ended\./);
     const structured = JSON.parse(await readFile(path.join(bundle, 'reasons.json'), 'utf8'));
-    assert.equal(structured.workers.length, 1);
+    assert.equal(structured.workers.length, 2);
     assert.equal(structured.reviews[0].decision, 'changes-required');
 });

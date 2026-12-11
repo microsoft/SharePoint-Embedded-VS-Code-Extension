@@ -13,31 +13,38 @@ async function readResult<T>(file: string | undefined): Promise<T | undefined> {
     }
 }
 
-const bullet = (text: string) => text.trim().replace(/\r?\n/g, '\n  ');
+const bullet = (text: unknown) => (typeof text === 'string' ? text : '').trim().replace(/\r?\n/g, '\n  ');
+const list = <T>(value: T[] | undefined): T[] => Array.isArray(value) ? value : [];
 
 const defined = <T>(value: T | undefined): value is T => value !== undefined;
+
+// A worker that crashed records failure.json ({ workerId, status, error }) instead of a WorkerResult.
+type StoredWorkerResult = Partial<WorkerResult> & { error?: string };
 
 // The workers' and reviewer's own explanations, so a maintainer can see why a criterion was
 // reported blocked (for example, what context was missing) without rerunning the issue.
 async function writeReasons(run: RunRecord, directory: string): Promise<boolean> {
-    const workers = (await Promise.all((run.workers ?? []).map(record => readResult<WorkerResult>(record.resultArtifact))))
+    const workers = (await Promise.all(list(run.workers).map(record => readResult<StoredWorkerResult>(record.resultArtifact))))
         .filter(defined)
         .map(result => ({
-            workerId: result.workerId, role: result.role, status: result.status, blockerCode: result.blockerCode ?? null,
-            summary: result.summary, criteria: result.criteria, risks: result.risks,
-            approvalRequests: result.approvalRequests
+            workerId: result.workerId ?? 'unknown', role: result.role ?? 'worker', status: result.status ?? 'unknown',
+            blockerCode: result.blockerCode ?? null, summary: result.summary ?? '', error: result.error,
+            criteria: list(result.criteria), risks: list(result.risks), approvalRequests: list(result.approvalRequests)
         }));
-    const reviews = (await Promise.all((run.reviewArtifacts ?? []).map(file => readResult<ReviewResult>(file))))
+    const reviews = (await Promise.all(list(run.reviewArtifacts).map(file => readResult<Partial<ReviewResult>>(file))))
         .filter(defined)
-        .map(({ workerId, reviewedCommit, decision, summary, criteria, findings }) =>
-            ({ workerId, reviewedCommit, decision, summary, criteria, findings }));
+        .map(review => ({
+            workerId: review.workerId ?? 'reviewer', reviewedCommit: review.reviewedCommit, decision: review.decision ?? 'unknown',
+            summary: review.summary ?? '', criteria: list(review.criteria), findings: list(review.findings)
+        }));
     if (!workers.length && !reviews.length) {return false;}
     await writeFile(path.join(directory, 'reasons.json'), JSON.stringify({ workers, reviews }, null, 2), 'utf8');
     const lines = ['# Why the feature agent stopped', '',
         'Model-written explanations from each worker and review, newest last. Treat them as unverified notes.', ''];
     for (const worker of workers) {
-        lines.push(`## Worker ${worker.workerId} (${worker.role}): ${worker.status}${worker.blockerCode ? `, ${worker.blockerCode}` : ''}`, '',
-            bullet(worker.summary), '');
+        lines.push(`## Worker ${worker.workerId} (${worker.role}): ${worker.status}${worker.blockerCode ? `, ${worker.blockerCode}` : ''}`, '');
+        if (worker.summary) {lines.push(bullet(worker.summary), '');}
+        if (worker.error) {lines.push(`Error: ${bullet(worker.error)}`, '');}
         for (const criterion of worker.criteria.filter(c => c.status !== 'satisfied')) {
             lines.push(`- ${criterion.id} ${criterion.status}: ${bullet(criterion.evidence)}`);
         }
@@ -51,7 +58,7 @@ async function writeReasons(run: RunRecord, directory: string): Promise<boolean>
             lines.push(`- ${criterion.id} ${criterion.status}: ${bullet(criterion.evidence)}`);
         }
         for (const finding of review.findings) {
-            lines.push(`- ${finding.id} ${finding.severity} ${finding.category} (${finding.criterionIds.join(', ') || 'general'}): ${bullet(finding.rationale)}`,
+            lines.push(`- ${finding.id} ${finding.severity} ${finding.category} (${list(finding.criterionIds).join(', ') || 'general'}): ${bullet(finding.rationale)}`,
                 `  Requested change: ${bullet(finding.repassInstruction)}`);
         }
         lines.push('');
@@ -86,7 +93,12 @@ export async function writeFailureBundle(run: RunRecord, directory: string, stag
             patch = true;
         }
     }
-    const reasons = await writeReasons(run, directory);
+    let reasons = false;
+    try {
+        reasons = await writeReasons(run, directory);
+    } catch (error) {
+        console.error(`Could not save worker reasons: ${error instanceof Error ? error.message : String(error)}`);
+    }
     await writeFile(path.join(directory, 'summary.json'), JSON.stringify({
         taskId: run.taskId, runId: run.runId, stage, phase: run.phase, repairPasses: run.repass,
         baseCommit: run.baseCommit, candidateCommit: run.integratedCommit ?? null, candidatePatch: patch, reasons,
