@@ -658,9 +658,47 @@ test('a stopped run saves check output and the candidate patch, without worker p
     await writeFailureBundle(run, bundle, 'validation');
     const summary = JSON.parse(await readFile(path.join(bundle, 'summary.json'), 'utf8'));
     assert.equal(summary.candidatePatch, true);
+    assert.equal(summary.reasons, false);
+    assert.equal(existsSync(path.join(bundle, 'reasons.md')), false);
     assert.deepEqual(summary.validation[0].results[0].failureLocations, ['mcp-install.spec.ts:12']);
     assert.equal(summary.validation[0].results[0].stdoutTail, undefined);
     assert.match(await readFile(path.join(bundle, 'candidate.patch'), 'utf8'), /\+export const a = 2;/);
     assert.match(await readFile(path.join(bundle, 'validation', 'attempt-0', 'ui.stdout.log'), 'utf8'), /toBeVisible/);
     assert.equal(existsSync(path.join(bundle, 'workers')), false);
+});
+
+test('a stopped run explains blocked criteria and review findings in reasons.md', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'spe-failure-reasons-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const artifactsDir = path.join(root, 'artifacts');
+    const workerDir = path.join(artifactsDir, 'workers', 'implementer-repass-3');
+    await mkdir(workerDir, { recursive: true });
+    await writeFile(path.join(workerDir, 'prompt.txt'), 'private prompt');
+    const workerResult = path.join(workerDir, 'result.json');
+    await writeFile(workerResult, JSON.stringify({ workerId: 'implementer-repass-3', role: 'implementer', status: 'blocked',
+        blockerCode: 'missing-context', summary: 'Tenants signed in before this feature cannot be listed.',
+        criteria: [{ id: 'AC-01', status: 'satisfied', evidence: 'switch works' },
+            { id: 'AC-02', status: 'blocked', evidence: 'VS Code does not expose tenant IDs for existing sessions.' }],
+        risks: ['Labels are machine-scoped.'], approvalRequests: [] }));
+    const reviewResult = path.join(artifactsDir, 'review', 'result.json');
+    await mkdir(path.dirname(reviewResult), { recursive: true });
+    await writeFile(reviewResult, JSON.stringify({ workerId: 'reviewer', reviewedCommit: 'abc', decision: 'changes-required',
+        summary: 'AC-02 lacks evidence.', criteria: [{ id: 'AC-02', status: 'not-satisfied', evidence: 'No restart scenario.' }],
+        findings: [{ id: 'F-1', severity: 'high', category: 'testing', criterionIds: ['AC-02'],
+            rationale: 'Restart is not exercised.', evidence: 'x', repassInstruction: 'Add a restart scenario.' }] }));
+    const run = { taskId: 'github-issue-91', runId: 'run', phase: 'failed', repass: 3, baseCommit: 'base', artifactsDir,
+        repoRoot: root, workers: [{ resultArtifact: workerResult }, { resultArtifact: path.join(root, 'missing.json') }],
+        reviewArtifacts: [reviewResult] } as unknown as RunRecord;
+    const bundle = path.join(root, 'bundle');
+    await writeFailureBundle(run, bundle, 'repass');
+    assert.equal(JSON.parse(await readFile(path.join(bundle, 'summary.json'), 'utf8')).reasons, true);
+    const reasons = await readFile(path.join(bundle, 'reasons.md'), 'utf8');
+    assert.match(reasons, /implementer-repass-3 \(implementer\): blocked, missing-context/);
+    assert.match(reasons, /AC-02 blocked: VS Code does not expose tenant IDs/);
+    assert.doesNotMatch(reasons, /AC-01/);
+    assert.match(reasons, /F-1 high testing \(AC-02\): Restart is not exercised\.\n  Requested change: Add a restart scenario\./);
+    assert.doesNotMatch(reasons, /private prompt/);
+    const structured = JSON.parse(await readFile(path.join(bundle, 'reasons.json'), 'utf8'));
+    assert.equal(structured.workers.length, 1);
+    assert.equal(structured.reviews[0].decision, 'changes-required');
 });

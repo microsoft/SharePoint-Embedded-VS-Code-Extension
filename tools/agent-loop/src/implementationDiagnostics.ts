@@ -60,7 +60,7 @@ const approvalActions = new Map([
 ]);
 
 const blockerActions = {
-    'missing-context': 'Resolve the conflicting requirement or missing prerequisite in the affected criterion. Routine presentation choices do not require approval.',
+    'missing-context': 'The worker found the brief unclear, contradictory, or missing a prerequisite for this criterion. This is not an AI credit limit, which is reported as budget-exhausted. Its explanation is in reasons.md in the failure diagnostics. Clarify the affected criterion, then redeploy. Routine presentation choices do not require approval.',
     'edit-scope': 'The worker reported needing a path outside its allowed edits. Inspect the contract paths or narrow the requested change before retrying.',
     'fixture-unavailable': 'Provide a synthetic fixture that exercises the required behavior offline.',
     'implementation-incomplete': 'Narrow the affected criterion or isolate it as a smaller change.',

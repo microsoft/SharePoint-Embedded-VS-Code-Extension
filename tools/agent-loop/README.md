@@ -158,8 +158,11 @@ changes the failure counts as progress and earns up to three more repairs. If th
 survives a repair, the runner runs that check once on the unmodified base: if the base fails
 too, the run stops and reports a base or environment problem instead of blaming the candidate;
 if the base passes, the editor is told its change causes the failure. A stopped run uploads
-**failure diagnostics** (isolated check output, extracted failures, and the unreviewed
-candidate patch; no prompts or worker logs) and links them from the issue. The revised candidate
+**failure diagnostics** (isolated check output, extracted failures, the unreviewed
+candidate patch, and `reasons.md` with each worker's and reviewer's structured explanation,
+such as what context a `missing-context` blocker lacked; no prompts or worker logs) and links
+them from the issue. `missing-context` means the brief is unclear for a criterion; AI credit
+limits are reported separately as `budget-exhausted`. The revised candidate
 must pass every gate and a fresh independent review. A genuine blocked verdict still stops.
 An unchanged edit-scope blocker
 does not spend retries repeating the same assignment. Other recoverable failures can retry
