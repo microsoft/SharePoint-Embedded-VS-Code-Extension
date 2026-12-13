@@ -187,7 +187,7 @@ export async function updateFeatureHandoff(event, env, fetcher = fetch) {
                 detail += ` [Download the reviewed patch](${runUrl}/artifacts/${env.PATCH_ARTIFACT_ID}).`;
             }
             if (/^[1-9]\d*$/.test(env.FAILURE_ARTIFACT_ID ?? '')) {
-                detail += `\n\n[Download the failure diagnostics](${runUrl}/artifacts/${env.FAILURE_ARTIFACT_ID}) (isolated check output and the unreviewed candidate patch, for maintainers).`;
+                detail += `\n\n[Download the failure diagnostics](${runUrl}/artifacts/${env.FAILURE_ARTIFACT_ID}) (isolated check output, the unreviewed candidate patch, and \`reasons.md\` with the workers' and reviewer's explanations, for maintainers).`;
             }
         }
         await writeDelivery(event, env, github,
