@@ -20,7 +20,12 @@ const versionSchema = z.string().max(128)
     .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/)
     .refine(version => version === version.trim());
 const metadataSchema = z.object({ name: z.literal(packageName), version: versionSchema });
-const integritySchema = z.string().length(95).regex(/^sha512-[A-Za-z0-9+/]{86}==$/);
+// SRI string the download is verified against. Registries that omit `integrity` (for example, some
+// Azure Artifacts upstream proxies) still publish the SHA-1 `shasum`, which npm itself falls back to.
+const sha512Integrity = z.string().length(95).regex(/^sha512-[A-Za-z0-9+/]{86}==$/);
+const integritySchema = z.union([sha512Integrity, z.string().length(33).regex(/^sha1-[A-Za-z0-9+/]{27}=$/)]);
+const shasumSchema = z.string().regex(/^[0-9a-f]{40}$/i)
+    .transform(hex => `sha1-${Buffer.from(hex, 'hex').toString('base64')}`);
 const registrySchema = z.string().trim().url()
     .refine(value => !value.includes('?') && !value.includes('#'))
     .transform(value => new URL(value))
@@ -31,7 +36,12 @@ const registrySchema = z.string().trim().url()
         }
         return url.href;
     });
-const registryMetadataSchema = metadataSchema.extend({ dist: z.object({ integrity: integritySchema }) });
+const registryMetadataSchema = metadataSchema.extend({
+    dist: z.union([
+        z.object({ integrity: sha512Integrity }).transform(({ integrity }) => integrity),
+        z.object({ shasum: shasumSchema }).transform(({ shasum }) => shasum)
+    ])
+});
 const offerSchema = z.object({
     version: versionSchema, registry: registrySchema, integrity: integritySchema,
     overrideDefaultRegistry: z.boolean().optional()
@@ -108,11 +118,12 @@ async function installWithNpm({ version, registry, integrity, overrideDefaultReg
     await runNpm(['pack', `${packageName}@${version}`, '--ignore-scripts', '--dry-run=false', '--pack-destination=.'],
         cwd, { registry, [scopedRegistryKey]: registry });
     const archive = `microsoft-spe-mcp-${version}.tgz`;
-    const hash = createHash('sha512');
+    const algorithm = integrity.startsWith('sha512-') ? 'sha512' : 'sha1';
+    const hash = createHash(algorithm);
     for await (const chunk of createReadStream(path.join(cwd, archive))) {
         hash.update(chunk);
     }
-    if (`sha512-${hash.digest('base64')}` !== integrity) {
+    if (`${algorithm}-${hash.digest('base64')}` !== integrity) {
         throw new Error('Downloaded SPE MCP did not match the offered package integrity.');
     }
     // Only an explicit override replaces the dependency default registry. npm's scope mappings still apply.
@@ -150,8 +161,8 @@ export class SpeMcpInstaller {
                 const output = await runNpm(['view', `${packageName}@latest`, 'name', 'version', 'dist', '--json',
                     '--offline=false', '--prefer-offline=false', '--prefer-online', '--fetch-timeout=10000', '--fetch-retries=0'],
                     cwd, { registry, [scopedRegistryKey]: registry });
-                const { version, dist } = registryMetadataSchema.parse(JSON.parse(output));
-                return { version, registry, integrity: dist.integrity, overrideDefaultRegistry };
+                const { version, dist: integrity } = registryMetadataSchema.parse(JSON.parse(output));
+                return { version, registry, integrity, overrideDefaultRegistry };
             } catch {
                 // Do not surface raw npm output: it can include sensitive configuration.
                 throw new SpeMcpRegistryLookupError(registry);

@@ -36,7 +36,7 @@ export function registerInstallSpeMcp(
                 const settingsHelp = vscode.l10n.t(
                     "Change the sharepointEmbedded.speMcp.registry setting or npm's @microsoft:registry or registry on the extension host.");
                 void vscode.window.showErrorMessage(error instanceof SpeMcpRegistryLookupError ? vscode.l10n.t(
-                    'Could not check {0} for the latest SPE MCP version. Current version: {1}. Check that the registry is reachable and provides @microsoft/spe-mcp with SHA-512 integrity metadata. {2}',
+                    'Could not check {0} for the latest SPE MCP version. Current version: {1}. Check that the registry is reachable and provides @microsoft/spe-mcp with integrity metadata. {2}',
                     error.registry, current, settingsHelp) : vscode.l10n.t(
                     'Could not determine the npm registry for SPE MCP. Current version: {0}. Check that npm is on the extension host PATH and that the registry is an HTTP(S) URL without credentials. {1}',
                     current, settingsHelp));

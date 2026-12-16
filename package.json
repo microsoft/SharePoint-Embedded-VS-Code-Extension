@@ -6,7 +6,7 @@
     "type": "git",
     "url": "https://github.com/microsoft/SharePoint-Embedded-VS-Code-Extension"
   },
-  "version": "1.0.8",
+  "version": "1.0.9",
   "author": "Microsoft Corporation",
   "publisher": "SharepointEmbedded",
   "preview": false,
@@ -125,7 +125,7 @@
       {
         "view": "spe-welcome",
         "contents": "%viewsWelcome.spe.installSpeMcp%",
-        "when": "!spe:isLoggedIn && !spe:isLoggingIn"
+        "when": "!spe:isLoggedIn && !spe:isLoggingIn && spe:signInReady"
       },
       {
         "view": "spe-development",

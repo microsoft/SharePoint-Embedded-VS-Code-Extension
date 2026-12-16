@@ -128,16 +128,19 @@ test('uses npm mirror precedence and installs the approved version and integrity
     const mirror = createServer((request, response) => {
         const url = decodeURIComponent(request.url ?? '');
         requests.push(url);
-        const prefix = /^\/(default|scoped|override|invalid)\//.exec(url)?.[0];
+        const prefix = /^\/(default|scoped|override|invalid|shasum)\//.exec(url)?.[0];
         const file = prefix && url.slice(prefix.length);
         if (prefix && file === name) {
             response.setHeader('content-type', 'application/json');
             response.setHeader('cache-control', 'max-age=3600');
             response.end(JSON.stringify({
                 name, 'dist-tags': { latest },
-                versions: Object.fromEntries(releases.map(({ version, integrity }) => [version, {
+                versions: Object.fromEntries(releases.map(({ version, integrity, archive }) => [version, {
                     name, version,
-                    dist: { integrity: prefix === '/invalid/' ? undefined : integrity, tarball: `${base}${prefix}spe-mcp-${version}.tgz` }
+                    dist: prefix === '/shasum/'
+                        // Azure Artifacts upstream proxies publish only the SHA-1 shasum.
+                        ? { shasum: createHash('sha1').update(archive).digest('hex'), tarball: `${base}${prefix}spe-mcp-${version}.tgz` }
+                        : { integrity: prefix === '/invalid/' ? undefined : integrity, tarball: `${base}${prefix}spe-mcp-${version}.tgz` }
                 }]))
             }));
             return;
@@ -184,6 +187,19 @@ test('uses npm mirror precedence and installs the approved version and integrity
             await expect(unavailable).rejects.toMatchObject({ registry: `${base}${prefix}` });
         }
         expect(await installer.current()).toMatchObject({ source: 'npm', version: secondVersion });
+
+        // A registry without SHA-512 metadata is verified against its SHA-1 shasum instead.
+        const sha1Offer = await installer.latest(`${base}/shasum`);
+        const firstArchive = releases[0].archive;
+        latest = firstVersion;
+        const sha1First = await installer.latest(`${base}/shasum`);
+        expect(sha1Offer).toMatchObject({ version: secondVersion, registry: `${base}/shasum/` });
+        expect(sha1First.integrity).toBe(`sha1-${createHash('sha1').update(firstArchive).digest('base64')}`);
+        await expect(installer.install({ ...sha1First, version: secondVersion })).rejects.toThrow('did not match the offered package integrity');
+        expect(await installer.current()).toMatchObject({ source: 'npm', version: secondVersion });
+        await installer.install(sha1First);
+        expect(requests).toContain(`/shasum/spe-mcp-${firstVersion}.tgz`);
+        expect(await installer.current()).toMatchObject({ source: 'npm', version: firstVersion });
     });
 });
 
