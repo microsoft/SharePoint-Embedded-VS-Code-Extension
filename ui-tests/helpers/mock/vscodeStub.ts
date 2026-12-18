@@ -11,7 +11,7 @@
  * keeps its id and colour, a `MarkdownString` keeps its text, so a test can assert what the
  * host *would* show without a running editor.
  *
- * Only the surface the tree items actually touch is modelled. Anything else is intentionally
+ * Only the VS Code surface needed by the tests is modelled. Anything else is intentionally
  * absent so an unexpected dependency fails loudly instead of silently passing.
  */
 
@@ -71,6 +71,7 @@ export interface VscodeStub {
     EventEmitter: new () => { event: (listener: (e: unknown) => void) => { dispose(): void }; fire(e?: unknown): void; dispose(): void };
     Uri: { parse(value: string): { toString(): string }; file(value: string): { toString(): string } };
     /* eslint-enable @typescript-eslint/naming-convention */
+    env: { language: string };
     l10n: { t(message: string, ...args: unknown[]): string };
     commands: { executeCommand(command: string, ...args: unknown[]): Promise<unknown> };
     window: {
@@ -102,6 +103,7 @@ function createStub(): VscodeStub {
             file: (value: string) => ({ toString: () => value }),
         },
         /* eslint-enable @typescript-eslint/naming-convention */
+        env: { language: 'en' },
         // `vscode.l10n.t` returns the source string when no bundle is loaded, which is exactly
         // what the host does at development time — so assertions read the authored English.
         l10n: {
