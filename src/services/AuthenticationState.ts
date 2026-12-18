@@ -495,7 +495,7 @@ export class AuthenticationState {
     private static _notifyBeforeSignIn(): void {
         // Notify listeners BEFORE setting isLoggingIn — listeners lock the
         // dev tree to return [] so stale items never flash when it becomes visible.
-        AuthenticationState._listeners.forEach(listener => {
+        [...AuthenticationState._listeners].forEach(listener => {
             if (listener.onBeforeSignIn) {
                 listener.onBeforeSignIn();
             }
@@ -513,7 +513,7 @@ export class AuthenticationState {
             void vscode.window.showWarningMessage(vscode.l10n.t('Could not save this account to the switcher. Try signing in again to save it.'));
         }
         const promises: (void | Promise<void>)[] = [];
-        for (const listener of AuthenticationState._listeners) {
+        for (const listener of [...AuthenticationState._listeners]) {
             if (signal?.aborted) { break; }
             if (listener.onSignIn) {
                 promises.push(listener.onSignIn(account, signal));
@@ -523,7 +523,7 @@ export class AuthenticationState {
     }
 
     private static _notifySignInFailed(): void {
-        AuthenticationState._listeners.forEach(listener => {
+        [...AuthenticationState._listeners].forEach(listener => {
             if (listener.onSignInFailed) {
                 listener.onSignInFailed();
             }
@@ -533,7 +533,7 @@ export class AuthenticationState {
     }
 
     private static _notifySignOut(): void {
-        AuthenticationState._listeners.forEach(listener => {
+        [...AuthenticationState._listeners].forEach(listener => {
             if (listener.onSignOut) {
                 listener.onSignOut();
             }

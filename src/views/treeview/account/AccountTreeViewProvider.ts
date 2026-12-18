@@ -10,6 +10,8 @@ import { DynamicNode } from '../DynamicNode';
 import { AccountEntryNode } from './AccountEntryNode';
 import { M365AccountNode } from './M365AccountNode';
 
+export type AccountSortOrder = 'admin' | 'label';
+
 export class AccountTreeViewProvider implements vscode.TreeDataProvider<DynamicNode> {
     private static _instance: AccountTreeViewProvider | undefined;
     public static readonly viewId = 'spe-accounts';
@@ -17,7 +19,7 @@ export class AccountTreeViewProvider implements vscode.TreeDataProvider<DynamicN
     private readonly _onDidChangeTreeData = new vscode.EventEmitter<DynamicNode | undefined | void>();
     public readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
     public readonly m365AccountNode = new M365AccountNode(() => this.refresh());
-    private _sortBy: 'admin' | 'label' = 'admin';
+    private _sortBy: AccountSortOrder = 'admin';
     private readonly _collator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
     private constructor() {}
@@ -35,7 +37,11 @@ export class AccountTreeViewProvider implements vscode.TreeDataProvider<DynamicN
         this._onDidChangeTreeData.fire();
     }
 
-    public sortBy(field: 'admin' | 'label'): void {
+    public get sortOrder(): AccountSortOrder {
+        return this._sortBy;
+    }
+
+    public sortBy(field: AccountSortOrder): void {
         this._sortBy = field;
         this.refresh();
     }
@@ -52,7 +58,7 @@ export class AccountTreeViewProvider implements vscode.TreeDataProvider<DynamicN
         try {
             accounts = await VSCodeAuthProvider.getAccounts();
         } catch {
-            void vscode.window.showWarningMessage(vscode.l10n.t('Could not list Microsoft accounts from VS Code. Only accounts with saved tenants are shown.'));
+            void vscode.window.showWarningMessage(vscode.l10n.t('Could not list Microsoft accounts from VS Code. Only the active account is shown.'));
         }
 
         const entries = AccountDirectory.getInstance().list(accounts);

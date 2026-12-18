@@ -86,8 +86,7 @@ export async function activate(context: vscode.ExtensionContext) {
     Commands.SignOut.register(context);
     Commands.SwitchAccount.register(context);
     Commands.EditAccountLabel.register(context);
-    Commands.SortAccountsByAdmin.register(context);
-    Commands.SortAccountsByLabel.register(context);
+    Commands.SortAccounts.register(context);
     Commands.CreateContainerType.register(context);
     Commands.CreateTrialContainerType.register(context);
     Commands.CreatePaidContainerType.register(context);

@@ -36,10 +36,13 @@ export class AccountDirectory {
 
     public list(accounts: readonly AuthenticationSessionAccountInformation[]): AccountEntry[] {
         const stored = this._read();
+        // VS Code's account list is the source of truth for which accounts appear. Saved tenants and
+        // labels are kept for an account VS Code no longer reports and come back if it is added again.
+        const reported = new Set(accounts.map(account => account.id));
         const entries = new Map<string, AccountEntry>();
         const knownAccounts = new Set<string>();
         for (const entry of stored) {
-            if (entry.tenantId) {
+            if (entry.tenantId && reported.has(entry.id)) {
                 entries.set(accountEntryKey(entry.id, entry.tenantId), entry);
                 knownAccounts.add(entry.id);
             }

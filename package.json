@@ -132,7 +132,7 @@
         {
           "id": "spe-accounts",
           "name": "Account",
-          "when": "spe:isLoggedIn || spe:isLoggingIn || spe:signInReady"
+          "when": "spe:isLoggedIn || spe:isLoggingIn"
         },
         {
           "id": "spe-development",
@@ -223,31 +223,22 @@
           "when": "false"
         },
         {
-          "command": "spe.sortAccountsByAdmin",
-          "when": "false"
-        },
-        {
-          "command": "spe.sortAccountsByLabel",
-          "when": "false"
+          "command": "spe.sortAccounts",
+          "when": "spe:isLoggedIn"
         }
       ],
       "view/title": [
         {
-          "command": "spe.sortAccountsByAdmin",
+          "command": "spe.sortAccounts",
           "when": "view == spe-accounts",
-          "group": "navigation@1"
-        },
-        {
-          "command": "spe.sortAccountsByLabel",
-          "when": "view == spe-accounts",
-          "group": "navigation@2"
+          "group": "1_sort@1"
         }
       ],
       "view/item/context": [
         {
           "command": "spe.editAccountLabel",
           "when": "view == spe-accounts && viewItem == spe:accountEntry || view == spe-accounts && viewItem == signedinM365",
-          "group": "inline@3"
+          "group": "1_edit@1"
         },
         {
           "command": "spe.switchAccount",
@@ -493,18 +484,12 @@
       },
       {
         "command": "spe.editAccountLabel",
-        "title": "%commands.spe.editAccountLabel%",
-        "icon": "$(edit)"
+        "title": "%commands.spe.editAccountLabel%"
       },
       {
-        "command": "spe.sortAccountsByAdmin",
-        "title": "%commands.spe.sortAccountsByAdmin%",
-        "icon": "$(list-ordered)"
-      },
-      {
-        "command": "spe.sortAccountsByLabel",
-        "title": "%commands.spe.sortAccountsByLabel%",
-        "icon": "$(tag)"
+        "command": "spe.sortAccounts",
+        "title": "%commands.spe.sortAccounts%",
+        "category": "SharePoint Embedded"
       },
       {
         "command": "spe.cancelSignIn",

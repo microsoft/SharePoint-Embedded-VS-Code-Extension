@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { expect } from '@playwright/test';
-import type { AuthenticationGetSessionOptions, AuthenticationSession, AuthenticationSessionAccountInformation, InputBoxOptions } from 'vscode';
+import type { AuthenticationGetSessionOptions, AuthenticationSession, AuthenticationSessionAccountInformation, InputBoxOptions, QuickPickItem } from 'vscode';
 import type { ContainerType } from '../../src/models/schemas';
 import type { AuthenticatedAccount } from '../../src/services/AuthenticationState';
 import { LocalStorageService } from '../../src/services/StorageProvider';
@@ -23,6 +23,8 @@ const sam = { id: 'sam', label: 'sam@example.test' };
 let accounts: AuthenticationSessionAccountInformation[];
 let session: AuthenticationSession | undefined;
 let input: string | undefined;
+let sortChoice: string | undefined;
+let pickerItems: readonly (QuickPickItem & { order: string })[] = [];
 const errors: string[] = [];
 const requests: { provider: string; scopes: readonly string[]; options: AuthenticationGetSessionOptions }[] = [];
 let listContainerTypes: () => Promise<ContainerType[]>;
@@ -45,6 +47,16 @@ mockModuleFor('services/Auth/AccountDirectory.ts', '../StorageProvider', { Stora
 mockModuleFor('commands/Accounts/EditAccountLabel.ts', 'vscode', {
     ...vscode,
     window: { ...vscode.window, showInputBox: async (_options: InputBoxOptions) => input },
+});
+mockModuleFor('commands/Accounts/SortAccounts.ts', 'vscode', {
+    ...vscode,
+    window: {
+        ...vscode.window,
+        showQuickPick: async <T extends QuickPickItem & { order: string }>(items: readonly T[]) => {
+            pickerItems = items;
+            return items.find(item => item.order === sortChoice);
+        },
+    },
 });
 mockModuleFor('commands/Accounts/SwitchAccount.ts', 'vscode', {
     ...vscode,
@@ -71,7 +83,7 @@ const { CancelSignIn }: typeof import('../../src/commands/Accounts/CancelSignIn'
 const { SignOut }: typeof import('../../src/commands/Accounts/SignOut') = require('../../src/commands/Accounts/SignOut');
 const { SwitchAccount }: typeof import('../../src/commands/Accounts/SwitchAccount') = require('../../src/commands/Accounts/SwitchAccount');
 const { EditAccountLabel }: typeof import('../../src/commands/Accounts/EditAccountLabel') = require('../../src/commands/Accounts/EditAccountLabel');
-const { SortAccountsByAdmin, SortAccountsByLabel }: typeof import('../../src/commands/Accounts/SortAccounts') = require('../../src/commands/Accounts/SortAccounts');
+const { SortAccounts }: typeof import('../../src/commands/Accounts/SortAccounts') = require('../../src/commands/Accounts/SortAccounts');
 const { GraphAuthProvider }: typeof import('../../src/services/Auth/GraphAuthProvider') = require('../../src/services/Auth/GraphAuthProvider');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
@@ -106,6 +118,8 @@ test.beforeEach(async ({ mockMicrosoftAuth }) => {
     accounts = [alex, morgan];
     session = undefined;
     input = undefined;
+    sortChoice = undefined;
+    pickerItems = [];
     errors.length = 0;
     requests.length = 0;
     mockMicrosoftAuth({
@@ -129,7 +143,7 @@ test.afterEach(async () => {
     AccountTreeViewProvider.resetInstance();
 });
 
-test('Account load includes the restored account, historic tenants and every reported Microsoft account', async () => {
+test('Account load includes the restored account, historic tenants of reported accounts and every reported Microsoft account', async () => {
     await AccountDirectory.getInstance().remember(accountInTenant(alex, west));
     await AccountDirectory.getInstance().remember(accountInTenant(sam, west));
     session = sessionInTenant(alex, east);
@@ -137,10 +151,20 @@ test('Account load includes the restored account, historic tenants and every rep
 
     const items = await rows();
     expect(items[0]).toMatchObject({ label: alex.label, description: east, contextValue: 'signedinM365' });
+    // Only the signed-in row gets the green check and the "Signed in" tooltip.
+    expect(items[0].iconPath).toMatchObject({ id: 'pass-filled', color: { id: 'testing.iconPassed' } });
+    expect(items[0].tooltip?.toString().split('\n')[0]).toBe('Signed in');
+    expect(items.slice(1).every(item => (item.iconPath as { id?: string } | undefined)?.id === 'account')).toBe(true);
     expect(items.slice(1).map(item => [item.label, item.description])).toEqual(expect.arrayContaining([
-        [alex.label, west], [sam.label, west], [morgan.label, ''],
+        [alex.label, west], [morgan.label, ''],
     ]));
-    expect(items).toHaveLength(4);
+    // sam has a saved tenant, but VS Code no longer reports the account, so it is not listed.
+    expect(items.map(item => item.label)).not.toContain(sam.label);
+    expect(items).toHaveLength(3);
+
+    // Adding the account back to VS Code restores its saved tenant without signing in again.
+    accounts = [alex, morgan, sam];
+    expect((await rows()).map(item => [item.label, item.description])).toContainEqual([sam.label, west]);
 });
 
 test('a Microsoft account without a tenant is listed by admin UPN and learns its tenant on the first click', async () => {
@@ -324,16 +348,23 @@ for (const mismatch of ['account', 'tenant'] as const) {
     });
 }
 
-test('the Account sort actions order rows by admin or label, and labels can be cleared', async () => {
+test('Sort Accounts orders rows by admin or label, marks the current order, and labels can be cleared', async () => {
     input = 'Zulu';
     await EditAccountLabel.run(await rowFor(alex.label));
     input = 'Alpha';
     await EditAccountLabel.run(await rowFor(morgan.label));
 
-    await SortAccountsByLabel.run();
+    sortChoice = 'label';
+    await SortAccounts.run();
+    expect(pickerItems.find(item => item.order === 'admin')?.description).toBe('Current');
     expect((await rows()).map(item => item.label)).toEqual([morgan.label, alex.label]);
-    await SortAccountsByAdmin.run();
+    sortChoice = 'admin';
+    await SortAccounts.run();
+    expect(pickerItems.find(item => item.order === 'label')?.description).toBe('Current');
     expect((await rows()).map(item => item.label)).toEqual([alex.label, morgan.label]);
+    sortChoice = undefined; // Escape keeps the current order.
+    await SortAccounts.run();
+    expect(AccountTreeViewProvider.getInstance().sortOrder).toBe('admin');
 
     input = undefined;
     await EditAccountLabel.run(await rowFor(alex.label));
@@ -353,7 +384,8 @@ test('a restarted directory and tree retain per-tenant and tenantless labels ind
     await EditAccountLabel.run(await rowFor(alex.label, west));
     input = 'Unassigned';
     await EditAccountLabel.run(await rowFor(morgan.label));
-    await SortAccountsByLabel.run();
+    sortChoice = 'label';
+    await SortAccounts.run();
 
     const restored = new AccountDirectory(storage).list(accounts);
     expect(restored).toEqual(expect.arrayContaining([

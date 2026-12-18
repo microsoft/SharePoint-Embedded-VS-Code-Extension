@@ -131,7 +131,15 @@ export class StorageExplorerPanel {
         const transferOptions = createUploadSessionOptions(request => this._post({ command: 'networkLog', request }));
         const authListener = {
             onBeforeSignIn: () => { this._previewGeneration++; },
-            onSignOut: () => { this._previewGeneration++; },
+            // The panel's Graph calls use whoever is signed in, so a panel left open for another
+            // tenant would only show permission errors. Close it once its tenant is no longer active.
+            onSignIn: (account: { tenantId?: string }) => { this._closeUnlessTenant(account.tenantId); },
+            onSignInFailed: () => { this._closeUnlessTenant(AuthenticationState.getCurrentAccountSync()?.tenantId); },
+            onSignOut: () => {
+                this._previewGeneration++;
+                // A switch signs out first; wait for the new sign-in to decide.
+                if (!AuthenticationState.isSigningIn()) { this._closeUnlessTenant(undefined); }
+            },
         };
         AuthenticationState.subscribe(authListener);
         this._disposables.push(new vscode.Disposable(() => AuthenticationState.unsubscribe(authListener)));
@@ -647,6 +655,14 @@ export class StorageExplorerPanel {
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
+    }
+
+    private _closeUnlessTenant(tenantId: string | undefined): void {
+        if (this._isDisposed || (tenantId && tenantId.toLowerCase() === this._tenantId?.toLowerCase())) {
+            return;
+        }
+        ext.outputChannel.info('[StorageExplorerPanel] closed a panel for a tenant that is no longer signed in');
+        this._dispose();
     }
 
     private _dispose(): void {

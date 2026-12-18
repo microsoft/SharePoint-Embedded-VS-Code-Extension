@@ -7,7 +7,7 @@
 import { CancelSignIn as _CancelSignIn } from './Accounts/CancelSignIn';
 import { SwitchAccount as _SwitchAccount } from './Accounts/SwitchAccount';
 import { EditAccountLabel as _EditAccountLabel } from './Accounts/EditAccountLabel';
-import { SortAccountsByAdmin as _SortAccountsByAdmin, SortAccountsByLabel as _SortAccountsByLabel } from './Accounts/SortAccounts';
+import { SortAccounts as _SortAccounts } from './Accounts/SortAccounts';
 import { CopyContainerTypeId as _CopyContainerTypeId } from './ContainerType/CopyContainerTypeId';
 import { CopyOwningTenantId as _CopyOwningTenantId} from './ContainerType/CopyOwningTenantId';
 import { CopyPostmanConfig as _CopyPostmanConfig } from './App/Postman/CopyPostmanConfig';
@@ -61,8 +61,7 @@ export namespace Commands {
   export const SignOut = _SignOut;
   export const SwitchAccount = _SwitchAccount;
   export const EditAccountLabel = _EditAccountLabel;
-  export const SortAccountsByAdmin = _SortAccountsByAdmin;
-  export const SortAccountsByLabel = _SortAccountsByLabel;
+  export const SortAccounts = _SortAccounts;
   export const CancelSignIn = _CancelSignIn;
   export const CreateContainerType = _CreateContainerType;
   export const CreateTrialContainerType = _CreateTrialContainerType;

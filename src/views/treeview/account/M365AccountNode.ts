@@ -36,7 +36,8 @@ export class M365AccountNode extends DynamicNode implements AuthStateChangeListe
         if (!account) { return; }
         this._pendingAccount = undefined;
         this.label = account.username;
-        this.iconPath = new vscode.ThemeIcon('accounts-view-bar-icon');
+        // A green check marks the signed-in row; saved accounts use the plain account icon.
+        this.iconPath = new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed'));
         this.contextValue = 'signedinM365';
         const tenant = guidSchema.safeParse(account.tenantId);
         this.setAccount({ id: account.id, username: account.username, tenantId: tenant.data?.toLowerCase(), label: '' });
@@ -46,6 +47,7 @@ export class M365AccountNode extends DynamicNode implements AuthStateChangeListe
     public setAccount(account: AccountEntry): void {
         this.account = account;
         showAccountDetails(this, account);
+        this.tooltip = [vscode.l10n.t('Signed in'), this.tooltip].filter(Boolean).join('\n');
     }
 
     public onSignInFailed(): void {

@@ -21,12 +21,18 @@ export async function run(): Promise<void> {
     const otherTenant = 'd4444444-4444-4444-8444-444444444444';
 
     sandbox.stub(GraphAuthProvider.prototype, 'getToken').rejects(new Error('No existing test session'));
+    const west = { id: 'west-admin', label: 'admin@west.example.test' };
+    const session = (who: typeof account, tid: string) => {
+        const claims = Buffer.from(JSON.stringify({ tid })).toString('base64url');
+        return { id: `mock-session-${who.id}`, account: who, scopes: [], accessToken: `e30.${claims}.test` };
+    };
     sandbox.stub(GraphAuthProvider.prototype, 'signIn').callsFake(async (_scopes, hint) => {
+        // The Account pane is only shown while signed in, so start signed in as west and switch to north.
+        if (!hint) { return session(west, otherTenant); }
         assert.deepEqual(hint, account);
-        const claims = Buffer.from(JSON.stringify({ tid: tenantId })).toString('base64url');
-        return { id: 'mock-session', account, scopes: [], accessToken: `e30.${claims}.test` };
+        return session(account, tenantId);
     });
-    sandbox.stub(VSCodeAuthProvider, 'getAccounts').resolves([account]);
+    sandbox.stub(VSCodeAuthProvider, 'getAccounts').resolves([account, west]);
     sandbox.stub(DevelopmentTreeViewProvider.prototype, 'getChildren').resolves([]);
     try {
         const extension = vscode.extensions.getExtension('SharepointEmbedded.ms-sharepoint-embedded-vscode-extension');
@@ -35,6 +41,8 @@ export async function run(): Promise<void> {
         const directory = AccountDirectory.getInstance();
         await directory.remember({ id: 'west-admin', username: 'admin@west.example.test', tenantId: otherTenant, domain: 'west' });
         await directory.setLabel({ id: 'west-admin', username: 'admin@west.example.test', tenantId: otherTenant, label: '' }, 'Integration test');
+        await AuthenticationState.signIn();
+        assert.equal(AuthenticationState.getCurrentAccountSync()?.id, west.id);
         AccountTreeViewProvider.getInstance().refresh();
         await vscode.commands.executeCommand(`${AccountTreeViewProvider.viewId}.focus`);
 
