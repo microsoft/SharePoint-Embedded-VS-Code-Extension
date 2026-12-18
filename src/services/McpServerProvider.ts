@@ -1,28 +1,28 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { SpeMcpInstaller } from './SpeMcpInstaller';
 
 const providerId = 'sharepointEmbedded.speMcp';
 
 export function registerMcpServerProvider(
     context: vscode.ExtensionContext,
-    outputChannel: vscode.LogOutputChannel
+    installer: SpeMcpInstaller,
+    onDidChangeMcpServerDefinitions: vscode.Event<void>
 ): void {
-    const serverPath = context.asAbsolutePath(path.join('out', 'mcp', 'launcher.cjs'));
-
     const provider: vscode.McpServerDefinitionProvider = {
-        provideMcpServerDefinitions: () => {
-            if (!fs.existsSync(serverPath)) {
-                outputChannel.error(`[McpServerProvider] Bundled server not found at ${serverPath}`);
+        onDidChangeMcpServerDefinitions,
+        provideMcpServerDefinitions: async () => {
+            const release = await installer.current();
+            if (!release) {
                 return [];
             }
 
+            // Keep the existing provider and server label. VS Code owns whether to start and trust it.
             const definition = new vscode.McpStdioServerDefinition(
                 vscode.l10n.t('SharePoint Embedded'),
-                process.execPath,
-                [serverPath, 'start'],
-                { ELECTRON_RUN_AS_NODE: '1' },
-                context.extension.packageJSON.version
+                release.node,
+                [release.entrypoint, 'start'],
+                release.source === 'bundled' ? { ELECTRON_RUN_AS_NODE: '1' } : {},
+                release.source === 'bundled' ? context.extension.packageJSON.version : `npm:${release.version}`
             );
 
             const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
@@ -37,5 +37,4 @@ export function registerMcpServerProvider(
     context.subscriptions.push(
         vscode.lm.registerMcpServerDefinitionProvider(providerId, provider)
     );
-    outputChannel.info(`[McpServerProvider] Registered bundled server at ${serverPath}`);
 }
