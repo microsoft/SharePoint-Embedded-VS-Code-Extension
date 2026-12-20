@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ext } from './utils/extensionVariables';
 import { AccountTreeViewProvider } from './views/treeview/account/AccountTreeViewProvider';
@@ -14,8 +15,17 @@ import { Commands } from './commands/';
 import { AuthenticationState } from './services/AuthenticationState';
 import { GraphAuthProvider } from './services/Auth';
 import { SpeUriHandler } from './services/UriHandler';
+import { registerMcpServerProvider } from './services/McpServerProvider';
+import { SpeMcpInstaller } from './services/SpeMcpInstaller';
 
 export async function activate(context: vscode.ExtensionContext) {
+    // Keep the "Loading SharePoint Embedded..." view up until we've positively
+    // determined the auth state. The sign-in prompt is gated behind
+    // `spe:signInReady`, which AuthenticationState sets to true ONLY once it
+    // concludes there is no account — never on activation timing — so the
+    // prompt can't flash while session restore is still in flight.
+    await vscode.commands.executeCommand('setContext', 'spe:signInReady', false);
+
     // Reset view state so the welcome/sign-in view shows first.
     // initialize() will flip these if there's a valid session.
     await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
@@ -34,6 +44,11 @@ export async function activate(context: vscode.ExtensionContext) {
     ext.outputChannel = vscode.window.createOutputChannel("SharePoint Embedded", { log: true });
     context.subscriptions.push(ext.outputChannel);
     context.subscriptions.push(TelemetryProvider.instance);
+    const mcpInstaller = new SpeMcpInstaller(context.asAbsolutePath(path.join('out', 'mcp')),
+        path.join(context.globalStorageUri.fsPath, 'spe-mcp'));
+    const mcpDefinitionChanged = new vscode.EventEmitter<void>();
+    context.subscriptions.push(mcpDefinitionChanged);
+    registerMcpServerProvider(context, mcpInstaller, mcpDefinitionChanged.event);
 
     StorageProvider.init(
         new LocalStorageService(context.globalState),
@@ -65,38 +80,19 @@ export async function activate(context: vscode.ExtensionContext) {
     // Register URI handler for deep links
     context.subscriptions.push(vscode.window.registerUriHandler(new SpeUriHandler()));
 
-    // Subscribe to authentication state changes for development tree view
-    AuthenticationState.subscribe({
-        onBeforeSignIn: () => {
-            // Lock tree to return [] before isLoggingIn makes it visible
-            DevelopmentTreeViewProvider.getInstance().emptyTree();
-        },
-        onSignIn: async () => {
-            const devTree = DevelopmentTreeViewProvider.getInstance();
-            devTree.clearRootItems();
-            devTree.refresh();
-            // Wait for tree to load new data before making view visible
-            await devTree.getChildren();
-            await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', true);
-            // Compat: set spe:isAdmin for stale cached package.json from <= 1.0.2
-            // where the dev view used when: "spe:isAdmin". No-op after window reload.
-            await vscode.commands.executeCommand('setContext', 'spe:isAdmin', true);
-            // Now that the dev tree is ready, flip account node from spinner to username
-            AccountTreeViewProvider.getInstance().m365AccountNode.showReady();
-        },
-        onSignOut: () => {
-            // Empty tree while still visible so VS Code's cache clears
-            DevelopmentTreeViewProvider.getInstance().emptyTree();
-            // Compat: clear spe:isAdmin for stale cached package.json from <= 1.0.2
-            vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
-        }
-    });
+    const authTreeListener = DevelopmentTreeViewProvider.getInstance().createAuthStateListener(
+        () => AccountTreeViewProvider.getInstance().m365AccountNode.showReady()
+    );
+    AuthenticationState.subscribe(authTreeListener);
+    context.subscriptions.push({ dispose: () => AuthenticationState.unsubscribe(authTreeListener) });
 
     // Register ALL commands before initialize() so they work even if
     // initialize() hangs due to stale auth sessions from the old extension.
     Commands.SignIn.register(context);
     Commands.SignOut.register(context);
     Commands.SwitchAccount.register(context);
+    Commands.EditAccountLabel.register(context);
+    Commands.SortAccounts.register(context);
     Commands.CreateContainerType.register(context);
     Commands.CreateTrialContainerType.register(context);
     Commands.CreatePaidContainerType.register(context);
@@ -104,6 +100,7 @@ export async function activate(context: vscode.ExtensionContext) {
     Commands.ExportPostmanConfig.register(context);
     Commands.CancelSignIn.register(context);
     Commands.Refresh.register(context);
+    Commands.InstallSpeMcp.register(context, mcpInstaller, () => mcpDefinitionChanged.fire());
 
     // Container Type Context Menu Commands
     Commands.CopyContainerTypeId.register(context);
@@ -111,6 +108,9 @@ export async function activate(context: vscode.ExtensionContext) {
     Commands.CopySubscriptionId.register(context);
     Commands.ViewContainerTypeProperties.register(context);
     Commands.BrowseGraphExplorer.register(context);
+    Commands.OpenSharePointAdminCenter.register(context);
+    Commands.OpenSharePointSite.register(context);
+    Commands.OpenStorageExplorer.register(context);
     Commands.RegisterOnLocalTenant.register(context);
     Commands.RenameContainerType.register(context);
     Commands.LearnMoreDiscoverability.register(context);
@@ -163,7 +163,10 @@ export async function activate(context: vscode.ExtensionContext) {
         ]);
     } catch (error) {
         console.error('[extension] Auth initialization failed or timed out:', error);
-        // Ensure the welcome view shows so the user can sign in manually
+        // The awaited init timed out, but the real check is still running in the
+        // background and owns `spe:signInReady`. Leave the "Loading..." view up
+        // (don't reveal the sign-in prompt) — initialize() will conclude and set
+        // signInReady/isLoggedIn once the session check settles.
         vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
         vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', false);
     }
@@ -174,7 +177,8 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.authentication.onDidChangeSessions(async (e) => {
             if (e.provider.id === 'microsoft') {
-                if (isProcessingSessionChange) { return; }
+                AccountTreeViewProvider.getInstance().refresh();
+                if (isProcessingSessionChange || AuthenticationState.isSigningIn()) { return; }
                 isProcessingSessionChange = true;
                 try {
                     const graphAuth = GraphAuthProvider.getInstance();
@@ -182,9 +186,11 @@ export async function activate(context: vscode.ExtensionContext) {
                         try {
                             await graphAuth.getToken([], false);
                         } catch {
-                            // Session no longer valid — trigger extension sign-out
-                            await AuthenticationState.signOut();
-                            DevelopmentTreeViewProvider.getInstance().refresh();
+                            // An in-flight check of the old session must not sign out its replacement.
+                            if (!AuthenticationState.isSigningIn() && GraphAuthProvider.getInstance() === graphAuth) {
+                                await AuthenticationState.signOut();
+                                DevelopmentTreeViewProvider.getInstance().refresh();
+                            }
                         }
                     }
                 } finally {

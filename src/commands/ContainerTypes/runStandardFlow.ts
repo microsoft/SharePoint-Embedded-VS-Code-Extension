@@ -18,6 +18,7 @@ import {
 } from '../../models/telemetry/telemetry';
 import { attachBillingToContainerType } from './attachBillingToContainerType';
 import { RegisterOnLocalTenant } from '../ContainerType/RegisterOnLocalTenant';
+import { describeContainerTypeCreateFailure, ensureTenantOwnedOwningApp } from './ensureTenantOwnedOwningApp';
 
 export interface StandardFlowInput {
     displayName: string;
@@ -32,6 +33,9 @@ export interface StandardFlowInput {
  * unusable until billing is attached via the tree context menu.
  */
 export async function runStandardFlow(input: StandardFlowInput): Promise<ContainerType | undefined> {
+    if (!await ensureTenantOwnedOwningApp(input.app.appId!)) {
+        return;
+    }
     const graphProvider = GraphProvider.getInstance();
 
     // 1. Create the container type
@@ -60,9 +64,7 @@ export async function runStandardFlow(input: StandardFlowInput): Promise<Contain
 
     if (!containerType) {
         TelemetryProvider.instance.send(new StandardContainerTypeCreationFailure(lastCreateError));
-        vscode.window.showErrorMessage(
-            vscode.l10n.t('Failed to create container type: {0}', lastCreateError?.message ?? String(lastCreateError))
-        );
+        vscode.window.showErrorMessage(describeContainerTypeCreateFailure(lastCreateError));
         return;
     }
 

@@ -13,7 +13,7 @@ export class OpenPostmanDocumentation extends Command {
 
     // Command handler
     public static async run(): Promise<void> {
-        const postmanDocsUrl = 'https://github.com/microsoft/SharePoint-Embedded-Samples/tree/main/Postman';
+        const postmanDocsUrl = 'https://github.com/microsoft/SharePoint-Embedded-Samples/tree/main/Tools/api-clients';
         vscode.env.openExternal(vscode.Uri.parse(postmanDocsUrl));
     };
 }

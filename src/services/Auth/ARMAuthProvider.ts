@@ -29,11 +29,11 @@ export class ARMAuthProvider extends VSCodeAuthProvider {
 
     /**
      * Get or create the singleton instance of ARMAuthProvider.
-     * If tenantId changes, the instance is recreated so ARM tokens are never
-     * acquired against a stale (previous) tenant after a tenant switch.
+     * An explicit tenant change recreates the provider. Calls without a tenant
+     * reuse the instance selected by AuthenticationState.
      */
     public static getInstance(tenantId?: string): ARMAuthProvider {
-        if (ARMAuthProvider._instance && ARMAuthProvider._instanceTenantId !== tenantId) {
+        if (ARMAuthProvider._instance && tenantId !== undefined && ARMAuthProvider._instanceTenantId !== tenantId) {
             ARMAuthProvider._instance = undefined;
         }
 

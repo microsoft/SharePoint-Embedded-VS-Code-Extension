@@ -6,6 +6,8 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { CancelSignIn as _CancelSignIn } from './Accounts/CancelSignIn';
 import { SwitchAccount as _SwitchAccount } from './Accounts/SwitchAccount';
+import { EditAccountLabel as _EditAccountLabel } from './Accounts/EditAccountLabel';
+import { SortAccounts as _SortAccounts } from './Accounts/SortAccounts';
 import { CopyContainerTypeId as _CopyContainerTypeId } from './ContainerType/CopyContainerTypeId';
 import { CopyOwningTenantId as _CopyOwningTenantId} from './ContainerType/CopyOwningTenantId';
 import { CopyPostmanConfig as _CopyPostmanConfig } from './App/Postman/CopyPostmanConfig';
@@ -32,6 +34,7 @@ import { SignOut as _SignOut } from './Accounts/SignOut';
 import { ViewInAzure as _ViewInAzure } from './App/ViewInAzure';
 import { ViewContainerTypeProperties as _ViewContainerTypeProperties } from './ContainerType/ViewContainerTypeProperties';
 import { BrowseGraphExplorer as _BrowseGraphExplorer } from './ContainerType/BrowseGraphExplorer';
+import { OpenStorageExplorer as _OpenStorageExplorer } from './ContainerType/OpenStorageExplorer';
 import { RenameContainer as _RenameContainer } from './Container/RenameContainer';
 import { EditContainerDescription as _EditContainerDescription } from './Container/EditContainerDescription';
 import { RecycleContainer as _RecycleContainer } from './Container/RecycleContainer';
@@ -51,11 +54,17 @@ import { AddExtensionPermissions as _AddExtensionPermissions } from './GuestApps
 import { CopyRecycledContainerId as _CopyRecycledContainerId } from './RecycledContainer/CopyContainerId';
 import { EditGuestAppPermissions as _EditGuestAppPermissions } from './GuestApps/EditGuestAppPermissions';
 import { RemoveGuestApp as _RemoveGuestApp } from './GuestApps/RemoveGuestApp';
+import { OpenSharePointAdminCenter as _OpenSharePointAdminCenter, OpenSharePointSite as _OpenSharePointSite } from './Tenant/OpenSharePointLinks';
+
+import { registerInstallSpeMcp } from './InstallSpeMcp';
 
 export namespace Commands {
+  export const InstallSpeMcp = { register: registerInstallSpeMcp };
   export const SignIn = _SignIn;
   export const SignOut = _SignOut;
   export const SwitchAccount = _SwitchAccount;
+  export const EditAccountLabel = _EditAccountLabel;
+  export const SortAccounts = _SortAccounts;
   export const CancelSignIn = _CancelSignIn;
   export const CreateContainerType = _CreateContainerType;
   export const CreateTrialContainerType = _CreateTrialContainerType;
@@ -71,6 +80,9 @@ export namespace Commands {
   export const CopySubscriptionId = _CopySubscriptionId;
   export const ViewContainerTypeProperties = _ViewContainerTypeProperties;
   export const BrowseGraphExplorer = _BrowseGraphExplorer;
+  export const OpenSharePointAdminCenter = _OpenSharePointAdminCenter;
+  export const OpenSharePointSite = _OpenSharePointSite;
+  export const OpenStorageExplorer = _OpenStorageExplorer;
   export const RegisterOnLocalTenant = _RegisterOnLocalTenant;
   export const GrantExtensionAppPermissions = _GrantExtensionAppPermissions;
   export const RenameContainerType = _RenameContainerType;

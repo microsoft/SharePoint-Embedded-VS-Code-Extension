@@ -16,6 +16,7 @@ import { CreateTrialContainerTypeEvent, TrialContainerTypeCreationFailure } from
 import { TelemetryProvider } from '../../services/TelemetryProvider';
 import { GraphProvider } from '../../services/Graph/GraphProvider';
 import { promptForContainerTypeDisplayName } from './ui/promptForContainerTypeDisplayName';
+import { describeContainerTypeCreateFailure, ensureTenantOwnedOwningApp } from './ensureTenantOwnedOwningApp';
 
 export interface TrialFlowInput {
     /** Display name for the container type. If omitted, the user will be prompted. */
@@ -60,6 +61,10 @@ export async function runTrialFlow(input?: TrialFlowInput): Promise<ContainerTyp
         }
     }
 
+    if (!await ensureTenantOwnedOwningApp(app.appId!)) {
+        return;
+    }
+
     const progressWindow = new ProgressWaitNotification(vscode.l10n.t('Creating container type (may take up to 30 seconds)...'));
     progressWindow.show();
     const ctTimer = new Timer(30 * 1000);
@@ -94,10 +99,11 @@ export async function runTrialFlow(input?: TrialFlowInput): Promise<ContainerTyp
 
     if (!containerType) {
         progressWindow.hide();
-        let errorMessage = vscode.l10n.t('Failed to create container type');
-        if (ctCreationError) {
-            errorMessage += `: ${ctCreationError}`;
-        }
+        const errorMessage = !ctCreationError
+            ? vscode.l10n.t('Failed to create container type')
+            : typeof ctCreationError === 'string'
+                ? vscode.l10n.t('Failed to create container type: {0}', ctCreationError)
+                : describeContainerTypeCreateFailure(ctCreationError);
         vscode.window.showErrorMessage(errorMessage);
         TelemetryProvider.instance.send(new TrialContainerTypeCreationFailure(errorMessage));
         return;

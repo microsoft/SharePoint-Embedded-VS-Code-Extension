@@ -67,12 +67,6 @@ export class ExportPostmanConfig extends Command {
             containerType
         };
 
-        const pmEnv = await CreatePostmanConfig.run(params);
-        if (!pmEnv) {
-            vscode.window.showErrorMessage(vscode.l10n.t('Failed to create Postman environment'));
-            return;
-        }
-
         try {
             const folders = await vscode.window.showOpenDialog({
                 canSelectFiles: false,
@@ -82,6 +76,10 @@ export class ExportPostmanConfig extends Command {
             });
 
             if (folders && folders.length > 0) {
+                const pmEnv = await CreatePostmanConfig.run(params);
+                if (!pmEnv) {
+                    return;
+                }
                 const destinationPath = folders[0].fsPath;
                 const postmanEnvJson = JSON.stringify(pmEnv, null, 2);
                 const postmanEnvPath = path.join(destinationPath, `${appId}_postman_environment.json`);

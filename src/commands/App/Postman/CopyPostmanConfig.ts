@@ -65,7 +65,6 @@ export class CopyPostmanConfig extends Command {
 
         const pmEnv = await CreatePostmanConfig.run(params);
         if (!pmEnv) {
-            vscode.window.showErrorMessage(vscode.l10n.t('Failed to create Postman environment'));
             return;
         }
 

@@ -6,34 +6,18 @@
 import { Command } from './../Command';
 import * as vscode from 'vscode';
 import { AuthenticationState } from '../../services/AuthenticationState';
-import { DevelopmentTreeViewProvider } from '../../views/treeview/development/DevelopmentTreeViewProvider';
+import { AccountEntryNode } from '../../views/treeview/account/AccountEntryNode';
 
-// Static class that handles the switch account command
 export class SwitchAccount extends Command {
-    // Command name
     public static readonly COMMAND = 'switchAccount';
 
-    // Command handler
-    public static async run(): Promise<void> {
+    public static async run(item?: unknown): Promise<void> {
         try {
-            // Lock the dev tree to return [] — must happen BEFORE isLoggingIn
-            // makes the tree visible, so VS Code never sees stale items.
-            DevelopmentTreeViewProvider.getInstance().emptyTree();
-
-            await vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', true);
-            await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', false);
-            // Compat: clear spe:isAdmin for stale cached package.json from <= 1.0.2
-            await vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
-            await AuthenticationState.signOut();
-            await AuthenticationState.signIn();
-        } catch (error: any) {
-            // If sign-in fails after sign-out, clear the logging-in state
-            // so the welcome view appears for the user to retry
-            await vscode.commands.executeCommand('setContext', 'spe:isLoggingIn', false);
-            // Compat: clear spe:isAdmin for stale cached package.json from <= 1.0.2
-            await vscode.commands.executeCommand('setContext', 'spe:isAdmin', false);
-            const message = vscode.l10n.t(`Failed to switch account: {0}`, error.message || error);
-            vscode.window.showErrorMessage(message);
+            // The existing active-row action still opens the Microsoft account picker.
+            await AuthenticationState.switchAccount(item instanceof AccountEntryNode ? item.account : undefined);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            void vscode.window.showErrorMessage(vscode.l10n.t('Failed to switch account: {0}', message));
         }
     }
 }

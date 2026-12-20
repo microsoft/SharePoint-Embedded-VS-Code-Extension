@@ -13,6 +13,18 @@ The SharePoint Embedded Visual Studio Code extension helps developers create, co
 1. Select **"Install"** and the SharePoint Embedded icon will appear on the activity bar.
 1. Select the icon to open the SharePoint Embedded view and create a container type with the billing method you need.
 
+### Install or update SharePoint Embedded MCP
+
+In VS Code 1.101 or later, the extension registers **SharePoint Embedded** with GitHub Copilot Chat. You can use the bundled server without installing npm, or install the latest npm release without waiting for an extension update:
+
+1. Select **Install / Update SPE MCP** in the SharePoint Embedded welcome view, or run **SharePoint Embedded: Install / Update SPE MCP** from the Command Palette.
+2. Review the current version and the version npm marks as `latest`. Select the offered version to install it, or press **Escape** to keep your current setup. Installation requires `npm` and a compatible `node` executable on the VS Code extension host's `PATH` (on the remote host for remote workspaces). The installer checks the Node.js version SPE MCP will launch with, which may differ from the version npm uses.
+3. After installation, use **MCP: List Servers** to start or restart **SharePoint Embedded** and review any VS Code trust prompt. The install action doesn't start the server, sign you in, or grant permissions. Sign in to the Azure CLI with `az login --allow-no-subscriptions` before using bootstrap-mode provisioning tools.
+
+The action uses npm on the extension host for both the lookup and download, honoring its user/global configuration and environment, including proxies and certificates. For `@microsoft/spe-mcp`, npm's `@microsoft:registry` takes precedence over `registry`. To use a different registry for SPE MCP and as the default registry for its dependencies, set `sharepointEmbedded.speMcp.registry` in VS Code's user settings (remote settings if applicable). Dependencies with an npm scope-specific registry still use that registry. Leave the extension setting blank to follow npm for the entire install. Use a registry you trust; specify an HTTP(S) registry URL without credentials and configure registry authentication in npm, not in VS Code settings. Workspace `.npmrc` files aren't used for this extension-wide installation. The downloaded package must match the SHA-512 integrity value advertised by the registry for the offered release. Registries that publish only a SHA-1 `shasum` (as some Azure Artifacts upstream proxies do) are verified against that value instead, as npm does.
+
+No configuration migration is required for the bundled server. The action installs the selected version in the extension's storage and reuses the same VS Code server entry. VS Code's MCP install link would create a separate entry rather than update this extension-provided one. The action doesn't edit user or workspace MCP configuration or touch separately configured servers. If you already configured another SPE MCP server manually, use **MCP: List Servers** to manage that entry separately. Cancelling or a failed install leaves the previous selection in place. An installed version stays selected across extension updates, and npm is checked only when you invoke the action. If another VS Code window still shows the previous version, reload that window before using the new one.
+
 ### Sign in
 
 To use the extension, you must sign into a Microsoft 365 tenant.
@@ -20,6 +32,40 @@ To use the extension, you must sign into a Microsoft 365 tenant.
 If you don't already have a tenant, you can get a tenant through the [Microsoft 365 Developer Program](https://developer.microsoft.com/microsoft-365/dev-program), [Microsoft Customer Digital Experience](https://cdx.transform.microsoft.com/), or create a free trial of an [Microsoft 365 E3 license](https://www.microsoft.com/en-us/microsoft-365/enterprise/microsoft365-plans-and-pricing).
 
 ![Install](./readme-images/n2vsx-signin.png)
+
+In **SharePoint Embedded > Account**, select an account row to switch to it. An account
+with no known tenant shows only its admin UPN until you sign in to it. Right-click a row
+and choose **Edit Label...** to give it a name, or clear the label to remove it. Use
+**Sort Accounts...** in the Account pane's **...** menu to order the other accounts by
+admin or by label; the signed-in account stays at the top. The extension remembers labels
+and signed-in account/tenant pairs across restarts.
+
+## Open a container from another application
+
+With VS Code and this extension installed, an **Open in VS Code** button can link to:
+
+```text
+vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenantId}/{containerTypeId}?action=open&view=storage&containerId={urlEncodedContainerId}
+```
+
+Use the target tenant's Microsoft Entra tenant GUID, the container type GUID (not the owning
+application/client ID), and `encodeURIComponent(containerId)` for the individual container ID.
+The extension signs in or prompts to switch tenants, then opens Storage Explorer at that
+container's root. An already-open panel navigates to the requested container. Registration,
+billing, and extension-app permissions still apply; the link does not grant access or create
+resources. Missing or inaccessible containers show an error with a retry action.
+
+`containerId` is optional. Omit it to open Storage Explorer at the container type's list of containers:
+
+```text
+vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenantId}/{containerTypeId}?action=open&view=storage
+```
+
+Links without `view` retain the existing tree-only behavior:
+
+```text
+vscode://sharepointembedded.ms-sharepoint-embedded-vscode-extension/{tenantId}/{containerTypeId}?action=open
+```
 
 ## Create a standard billed container type
 
@@ -106,8 +152,12 @@ With your container type created and billing configured, you can use the extensi
 
 ![Load Sample App](./readme-images/n15vsxsa-c.png)
 
-## Export Postman Environment
+## Export Postman or Bruno Environment
 
-The [SharePoint Embedded Postman Collection](https://github.com/microsoft/SharePoint-Embedded-Samples/tree/main/Postman) allows you to explore and call the SharePoint Embedded APIs. The Collection requires an environment file with variables used for authentication and various identifiers. This extension automates the generation of this populated environment file so you can import it into Postman and immediately call the SharePoint Embedded APIs.
+The [SharePoint Embedded API client collections](https://github.com/microsoft/SharePoint-Embedded-Samples/tree/main/Tools/api-clients) for Postman and Bruno allow you to explore and call the SharePoint Embedded APIs. The collections require an environment file with variables used for authentication and various identifiers. This extension automates the generation of this populated environment file so you can import it and immediately call the SharePoint Embedded APIs.
+
+The exported environment sets `GraphUrl` to `https://graph.microsoft.com` because each request adds `/v1.0` or `/beta` itself. It also sets `CallbackUrl` to `https://oauth.pstmn.io/v1/callback`, a Web redirect URI the extension offers to add to your app registration; the collections' OAuth settings use this variable. In Bruno, download the collection file and import it with **Import Collection** > **File**. Importing the raw GitHub URL can fail with "Unknown collection format".
+
+For **trial** container types, exporting or copying the environment also offers **Grant consent**. It adds the delegated permissions the collections request (`FileStorageContainer.Selected`, `FileStorageContainerType.Manage.All`, `FileStorageContainerTypeReg.Manage.All`, `Files.Read.All` for search, and `offline_access`) to the app registration, then opens a tenant-wide admin consent page for exactly those permissions. After an administrator accepts, the collections' folders no longer show a consent page. Some tenants block admin consent by policy; the export continues either way.
 
 ![Export Postman Environment](./readme-images/n14postman-c.png)

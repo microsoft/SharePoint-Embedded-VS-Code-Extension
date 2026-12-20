@@ -9,6 +9,7 @@ import { Command } from "../../Command";
 import { v4 as uuidv4 } from 'uuid';
 import { GraphProvider } from '../../../services/Graph/GraphProvider';
 import { AuthenticationState } from '../../../services/AuthenticationState';
+import { preAuthorizeApiClient } from './PreAuthorizeApiClient';
 
 /**
  * Input parameters for creating a Postman config
@@ -43,8 +44,27 @@ export class CreatePostmanConfig extends Command {
         const domain = extractDomainFromUsername(authAccount?.username);
         const rootSiteUrl = `https://${domain}.sharepoint.com`;
 
+        // Tenant-wide consent for test tooling is offered only for trial container types.
+        if (containerType.billingClassification === 'trial') {
+            await preAuthorizeApiClient(appId, displayName, tenantId);
+        }
+
         // Build Postman environment values
         const values: PostmanEnvironmentValue[] = [
+            // Collection requests append /v1.0 or /beta themselves.
+            {
+                key: "GraphUrl",
+                value: GRAPH_URL,
+                type: "default",
+                enabled: true
+            },
+            // Must match a Web redirect URI ensured on the app registration above.
+            {
+                key: "CallbackUrl",
+                value: API_CLIENT_CALLBACK_URL,
+                type: "default",
+                enabled: true
+            },
             {
                 key: "ContainerTypeId",
                 value: containerType.id,
@@ -76,6 +96,37 @@ export class CreatePostmanConfig extends Command {
                 enabled: true
             }
         ];
+
+        if (containerType.billingClassification === 'trial') {
+            const createSecret = vscode.l10n.t('Create client secret');
+            const choice = await vscode.window.showWarningMessage(
+                vscode.l10n.t('A client secret is required to use the Postman collection. Would you like to create one for "{0}" now? It will expire in 7 days and be included in the exported environment. Keep it private.', displayName),
+                createSecret,
+                vscode.l10n.t('Export without secret')
+            );
+            if (choice === createSecret) {
+                try {
+                    const current = await graphProvider.containerTypes.get(containerType.id, { noCache: true });
+                    if (current?.billingClassification !== 'trial') {
+                        throw new Error('Container type is no longer trial');
+                    }
+                    const app = await graphProvider.applications.get(appId, { useAppId: true });
+                    if (!app || app.id !== objectId) {
+                        throw new Error('Application identity changed');
+                    }
+                    const endDateTime = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+                    const secret = await graphProvider.applications.addPassword(
+                        objectId, 'SharePoint Embedded trial Postman/Bruno', endDateTime
+                    );
+                    values.push({ key: "ClientSecret", value: secret, type: "secret", enabled: true });
+                } catch {
+                    vscode.window.showErrorMessage(vscode.l10n.t('Could not create the trial client secret. Confirm that the container type is still trial, that you can manage the application, and that tenant policies allow a 7-day secret. No environment was exported.'));
+                    return;
+                }
+            } else if (choice !== vscode.l10n.t('Export without secret')) {
+                return;
+            }
+        }
 
         const envName = `${containerType.name} (appId ${appId})`;
         const pmEnv: PostmanEnvironmentConfig = {
@@ -109,9 +160,12 @@ function extractDomainFromUsername(username?: string): string {
     return fullDomain;
 }
 
+export const GRAPH_URL = 'https://graph.microsoft.com';
+export const API_CLIENT_CALLBACK_URL = 'https://oauth.pstmn.io/v1/callback';
+
 const POSTMAN_REDIRECT_URIS = [
     'https://oauth.pstmn.io/v1/browser-callback',
-    'https://oauth.pstmn.io/v1/callback'
+    API_CLIENT_CALLBACK_URL
 ];
 
 /**
