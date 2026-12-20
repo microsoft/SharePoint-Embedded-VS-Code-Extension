@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as Graph from '@microsoft/microsoft-graph-client';
+import { randomUUID } from 'crypto';
 import {
     Application,
     ApplicationCreate,
@@ -746,9 +747,8 @@ export class ApplicationService {
             }
 
             // Build the new scope
-            const { v4: uuidv4 } = await import('uuid');
             const newScope = {
-                id: uuidv4(),
+                id: randomUUID(),
                 isEnabled: true,
                 type: 'User',
                 value: 'Container.Manage',
