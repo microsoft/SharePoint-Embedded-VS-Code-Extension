@@ -5,8 +5,7 @@
 
 import TelemetryReporter from '@vscode/extension-telemetry';
 import { telemetryKey } from '../client';
-import { v4 as uuidv4 } from 'uuid';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { TelemetryEvent, TelemetryErrorEvent } from '../models/telemetry/telemetry';
 import { StorageProvider } from './StorageProvider';
 import { AuthenticationState } from './AuthenticationState';
@@ -19,7 +18,7 @@ export class TelemetryProvider {
 
     public constructor() {
         this.reporter = new TelemetryReporter('');
-        this._sessionId = uuidv4();
+        this._sessionId = randomUUID();
         this._sessionStartTime = Date.now();
     }
 
@@ -27,7 +26,7 @@ export class TelemetryProvider {
         const storageKey = 'SharePointEmbeddedTelemetryInstallationId';
         let installationId: string = StorageProvider.get().global.getValue(storageKey);
         if (!installationId) {
-            installationId = uuidv4();
+            installationId = randomUUID();
             StorageProvider.get().global.setValue(storageKey, installationId);
         }
         return installationId;

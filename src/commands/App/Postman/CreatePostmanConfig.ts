@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { ContainerType } from "../../../models/schemas";
 import { Command } from "../../Command";
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'crypto';
 import { GraphProvider } from '../../../services/Graph/GraphProvider';
 import { AuthenticationState } from '../../../services/AuthenticationState';
 import { preAuthorizeApiClient } from './PreAuthorizeApiClient';
@@ -130,7 +130,7 @@ export class CreatePostmanConfig extends Command {
 
         const envName = `${containerType.name} (appId ${appId})`;
         const pmEnv: PostmanEnvironmentConfig = {
-            id: uuidv4(),
+            id: randomUUID(),
             name: envName,
             values: values,
             // eslint-disable-next-line @typescript-eslint/naming-convention
