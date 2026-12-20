@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 import { ContainerTypesTreeItem } from "./ContainerTypesTreeItem";
 import { ContainerTypeTreeItem } from "./ContainerTypeTreeItem";
 import { IChildrenProvidingTreeItem } from "./IDataProvidingTreeItem";
-import { AuthenticationState } from "../../../services/AuthenticationState";
+import { AuthenticationState, AuthStateChangeListener } from "../../../services/AuthenticationState";
 import { GraphProvider } from "../../../services/Graph/GraphProvider";
 
 export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChildrenProvidingTreeItem | vscode.TreeItem> {
@@ -19,6 +19,7 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
 
     private _treeView: vscode.TreeView<IChildrenProvidingTreeItem | vscode.TreeItem> | undefined;
     private _rootItems: vscode.TreeItem[] = [];
+    private _rootGeneration = 0;
 
     // Deduplicates concurrent root-level fetches. Every call to getChildren(undefined)
     // within the same refresh cycle returns the same promise (and therefore the same
@@ -46,9 +47,31 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
         this._treeView = treeView;
     }
 
+    public createAuthStateListener(showAccountReady: () => void): AuthStateChangeListener {
+        return {
+            // Lock the tree before the in-progress view becomes visible.
+            onBeforeSignIn: () => this.emptyTree(),
+            onSignIn: async (_account, signal) => {
+                this.clearRootItems();
+                this.refresh();
+                await this.getChildren();
+                if (signal?.aborted) { return; }
+                await vscode.commands.executeCommand('setContext', 'spe:isLoggedIn', true);
+                if (signal?.aborted) { return; }
+                // Compat for cached package.json from <= 1.0.2 that uses spe:isAdmin.
+                await vscode.commands.executeCommand('setContext', 'spe:isAdmin', true);
+                if (signal?.aborted) { return; }
+                showAccountReady();
+            },
+            onSignInFailed: () => this.emptyTree(),
+            onSignOut: () => this.emptyTree(),
+        };
+    }
+
     public clearRootItems(): void {
         this._rootItems = [];
         this._rootFetchPromise = undefined;
+        this._rootGeneration++;
     }
 
     /**
@@ -57,7 +80,7 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
      * updates its internal render cache to empty. Unlocked by clearRootItems().
      */
     public emptyTree(): void {
-        this._rootItems = [];
+        this.clearRootItems();
         this._rootFetchPromise = Promise.resolve([]);
         this._onDidChangeTreeData.fire(undefined);
     }
@@ -75,6 +98,7 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
 
         // Invalidate the cached root fetch so the next getChildren() re-fetches.
         this._rootFetchPromise = undefined;
+        this._rootGeneration++;
 
         // Create a gate that revealContainerType() can await.
         this._childrenLoaded = new Promise(resolve => {
@@ -127,7 +151,7 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
         // in flight (or completed within this refresh cycle), return the
         // same promise so every caller gets the same object references.
         if (!this._rootFetchPromise) {
-            this._rootFetchPromise = this._getChildren();
+            this._rootFetchPromise = this._getChildren(this._rootGeneration);
         }
         return this._rootFetchPromise;
     }
@@ -177,7 +201,10 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
         return undefined;
     }
 
-    private async _getChildren(): Promise<vscode.TreeItem[]> {
+    private async _getChildren(generation: number): Promise<vscode.TreeItem[]> {
+        // If a switch or refresh invalidates this load, return the current tree
+        // rather than publishing old results to the cache or to VS Code.
+        const isStale = () => generation !== this._rootGeneration;
         // Reset welcome-view flags so a previous outcome (e.g. failed view)
         // doesn't linger and stack on top of the new one. Issued together —
         // they're independent, so serialising the two round-trips only adds latency.
@@ -185,9 +212,10 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
             vscode.commands.executeCommand('setContext', 'spe:showGettingStartedView', false),
             vscode.commands.executeCommand('setContext', 'spe:showFailedView', false)
         ]);
+        if (isStale()) { return this.getChildren(); }
 
-        // Check if user is signed in using the new authentication system
         const isSignedIn = await AuthenticationState.isSignedIn();
+        if (isStale()) { return this.getChildren(); }
         if (!isSignedIn) {
             this._rootItems = [];
             this._signalChildrenLoaded();
@@ -197,16 +225,19 @@ export class DevelopmentTreeViewProvider implements vscode.TreeDataProvider<IChi
         try {
             const graphProvider = GraphProvider.getInstance();
             const containerTypes = await graphProvider.containerTypes.list();
+            if (isStale()) { return this.getChildren(); }
             if (containerTypes && containerTypes.length > 0) {
                 this._rootItems = [new ContainerTypesTreeItem(containerTypes)];
                 this._signalChildrenLoaded();
                 return this._rootItems;
             }
             await vscode.commands.executeCommand('setContext', 'spe:showGettingStartedView', true);
-        } catch (err: any) {
+        } catch (err) {
+            if (isStale()) { return this.getChildren(); }
             console.error('[DevelopmentTreeViewProvider] Failed to load container types:', err);
             await vscode.commands.executeCommand('setContext', 'spe:showFailedView', true);
         }
+        if (isStale()) { return this.getChildren(); }
         this._rootItems = [];
         this._signalChildrenLoaded();
         return [];

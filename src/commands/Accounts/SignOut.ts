@@ -5,7 +5,6 @@
 
 import { Command } from './../Command';
 import * as vscode from 'vscode';
-import { DevelopmentTreeViewProvider } from '../../views/treeview/development/DevelopmentTreeViewProvider';
 import { SignOutEvent, SignOutFailure } from '../../models/telemetry/telemetry';
 import { TelemetryProvider } from '../../services/TelemetryProvider';
 import { AuthenticationState } from '../../services/AuthenticationState';
@@ -28,8 +27,9 @@ export class SignOut extends Command {
                 return;
             }
 
+            // Sign-out already empties the development tree. Refreshing it here
+            // would let a stale tree load silently reacquire a Microsoft session.
             await AuthenticationState.signOut();
-            DevelopmentTreeViewProvider.instance.refresh();
             TelemetryProvider.instance.send(new SignOutEvent());
         } catch (error: any) {
             vscode.window.showErrorMessage(vscode.l10n.t('Failed to obtain access token.'));

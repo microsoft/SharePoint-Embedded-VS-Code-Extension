@@ -6,7 +6,7 @@
     "type": "git",
     "url": "https://github.com/microsoft/SharePoint-Embedded-VS-Code-Extension"
   },
-  "version": "1.0.9",
+  "version": "1.0.10",
   "author": "Microsoft Corporation",
   "publisher": "SharepointEmbedded",
   "preview": false,
@@ -238,7 +238,29 @@
           "group": "1@3"
         }
       ],
+      "commandPalette": [
+        {
+          "command": "spe.editAccountLabel",
+          "when": "false"
+        },
+        {
+          "command": "spe.sortAccounts",
+          "when": "spe:isLoggedIn"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "spe.sortAccounts",
+          "when": "view == spe-accounts",
+          "group": "1_sort@1"
+        }
+      ],
       "view/item/context": [
+        {
+          "command": "spe.editAccountLabel",
+          "when": "view == spe-accounts && viewItem == spe:accountEntry || view == spe-accounts && viewItem == signedinM365",
+          "group": "1_edit@1"
+        },
         {
           "command": "spe.switchAccount",
           "when": "view == spe-accounts && viewItem == signedinM365",
@@ -484,6 +506,15 @@
         "command": "spe.switchAccount",
         "title": "%commands.spe.switchAccount%",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "spe.editAccountLabel",
+        "title": "%commands.spe.editAccountLabel%"
+      },
+      {
+        "command": "spe.sortAccounts",
+        "title": "%commands.spe.sortAccounts%",
+        "category": "SharePoint Embedded"
       },
       {
         "command": "spe.cancelSignIn",

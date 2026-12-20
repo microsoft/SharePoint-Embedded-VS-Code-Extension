@@ -35,7 +35,10 @@ class MockPanel {
 
 Object.assign(vscode, {
     ViewColumn: { One: 1 },
-    Disposable: class { public dispose(): void { } },
+    Disposable: class {
+        public constructor(private readonly _onDispose?: () => void) { }
+        public dispose(): void { this._onDispose?.(); }
+    },
 });
 Object.assign(vscode.Uri, { joinPath: () => ({ toString: () => 'asset' }) });
 Object.assign(vscode.window, {
@@ -46,17 +49,29 @@ Object.assign(vscode.window, {
     },
 });
 
+type AuthListener = {
+    onSignIn?(account: { tenantId?: string }): void;
+    onSignInFailed?(): void;
+    onSignOut?(): void;
+};
+const authListeners: AuthListener[] = [];
+let signingIn = false;
+let signedIn = true;
 mockModuleFor(parent, 'services/AuthenticationState', {
     AuthenticationState: {
-        getCurrentAccountSync: () => ({ tenantId, domain: 'test.invalid' }),
-        subscribe: () => undefined,
-        unsubscribe: () => undefined,
+        getCurrentAccountSync: () => signedIn ? { tenantId, domain: 'test.invalid' } : undefined,
+        isSigningIn: () => signingIn,
+        subscribe: (listener: AuthListener) => { authListeners.push(listener); },
+        unsubscribe: (listener: AuthListener) => {
+            const index = authListeners.indexOf(listener);
+            if (index > -1) { authListeners.splice(index, 1); }
+        },
     },
 });
 mockModuleFor(parent, 'utils/extensionVariables', {
     ext: {
         context: { extensionUri: {} },
-        outputChannel: { debug: () => undefined, warn: () => undefined, error: () => undefined },
+        outputChannel: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
     },
 });
 mockModuleFor(parent, 'services/StorageExplorer/StorageExplorerApi', {
@@ -79,8 +94,42 @@ const registration: ContainerTypeRegistration = { ...containerType, settings: {}
 test.beforeEach(() => {
     panels.length = 0;
     tenantId = 'tenant-one';
+    signingIn = false;
+    signedIn = true;
 });
 test.afterEach(() => { StorageExplorerPanel.closeForContainerType(containerType.id); });
+
+// Mirrors AuthenticationState: a listener may unsubscribe while being notified.
+const notify = (event: keyof AuthListener, account?: { tenantId?: string }) => {
+    for (const listener of [...authListeners]) { (listener[event] as ((a?: { tenantId?: string }) => void) | undefined)?.(account); }
+};
+
+test('switching to another tenant closes the open panel; switching back to the same tenant keeps it', async () => {
+    await StorageExplorerPanel.open(containerType, registration);
+    signingIn = true;
+    notify('onSignOut'); // a switch signs out before signing in
+    expect(panels[0].disposed).toBe(false);
+    notify('onSignIn', { tenantId: 'TENANT-ONE' });
+    expect(panels[0].disposed).toBe(false);
+
+    notify('onSignOut');
+    notify('onSignIn', { tenantId: 'tenant-two' });
+    expect(panels[0].disposed).toBe(true);
+    expect(authListeners).toHaveLength(0);
+});
+
+test('a plain sign-out or a cancelled switch closes the open panel', async () => {
+    await StorageExplorerPanel.open(containerType, registration);
+    notify('onSignOut');
+    expect(panels[0].disposed).toBe(true);
+
+    await StorageExplorerPanel.open(containerType, registration);
+    signingIn = true;
+    notify('onSignOut');
+    signedIn = false;
+    notify('onSignInFailed');
+    expect(panels[1].disposed).toBe(true);
+});
 
 test('embeds the initial target as inert panel state and queues a newer link until the listener is ready', async () => {
     await StorageExplorerPanel.open(containerType, registration, 'ready', 'b!first');
