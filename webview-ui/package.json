@@ -18,10 +18,10 @@
     "@microsoft/microsoft-graph-types": "^2.43.1",
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vscode/codicons": "^0.0.36",
     "typescript": "^5.5.4",
-    "vite": "^8.4.4",
+    "vite": "^8.4.2",
     "zod": "^4.3.5"
   }
 }
