@@ -52,6 +52,7 @@ const SENSITIVE_QUERY_KEYS = [
 const SENSITIVE_HEADERS = [
     'authorization', 'cookie', 'set-cookie', 'proxy-authorization',
     'www-authenticate', 'x-api-key', 'api-key', 'secret',
+    'spe-client-telemetry-id',
 ];
 
 /**

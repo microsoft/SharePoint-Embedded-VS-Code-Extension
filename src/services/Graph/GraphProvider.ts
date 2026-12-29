@@ -12,6 +12,7 @@ import { ContainerTypeAppPermissionGrantService } from './ContainerTypeAppPermis
 import { ContainerService } from './ContainerService';
 import { UserService } from './UserService';
 import { GraphPerfMiddleware } from './GraphPerfMiddleware';
+import { createGraphMiddlewareChain } from './graphMiddleware';
 
 /**
  * Singleton provider for Microsoft Graph API operations
@@ -43,15 +44,14 @@ export class GraphProvider {
     }
 
     /**
-     * The SDK's default chain (auth → retry → redirect → telemetry → http) with a
+     * The shared chain (auth → retry → redirect → telemetry → installation ID → http) with a
      * timing middleware in front, so `Perf` sees the full wall time of every request
      * including retries. Built explicitly because `Client.init({ authProvider })`
      * rejects a client that supplies both an auth provider and a custom chain.
      */
     private static _buildMiddlewareChain(authProvider: GraphAuthProvider): Graph.Middleware[] {
         const sdkAuthProvider = new Graph.CustomAuthenticationProvider(authProvider.getAuthHandler());
-        const chain = Graph.MiddlewareFactory.getDefaultMiddlewareChain(sdkAuthProvider);
-        return [new GraphPerfMiddleware(), ...chain];
+        return [new GraphPerfMiddleware(), ...createGraphMiddlewareChain(sdkAuthProvider)];
     }
 
     /**

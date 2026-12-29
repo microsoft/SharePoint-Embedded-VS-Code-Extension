@@ -584,10 +584,12 @@ VSCodeAuthProvider                 (base — configurable client ID + scopes)
 ```
 GraphProvider.getInstance()
   → new GraphProvider(GraphAuthProvider.getInstance())
-    → Graph.Client.initWithMiddleware({ middleware: [GraphPerfMiddleware, ...defaultChain] })
+    → Graph.Client.initWithMiddleware({ middleware: [GraphPerfMiddleware, ...createGraphMiddlewareChain()] })
 ```
 
-The chain is the SDK default (`AuthenticationHandler → RetryHandler → RedirectHandler → TelemetryHandler → HTTPMessageHandler`) with `GraphPerfMiddleware` in front, so request timings cover retries too. It is built explicitly because `Client.init` refuses a client that supplies both an `authProvider` and a custom chain — `CustomAuthenticationProvider` wraps `graphAuth.getAuthHandler()` to bridge the two.
+The chain is the SDK default (`AuthenticationHandler → RetryHandler → RedirectHandler → TelemetryHandler → HTTPMessageHandler`) with `ClientTelemetryIdMiddleware` before the HTTP handler and `GraphPerfMiddleware` in front, so request timings cover retries too. It is built explicitly because `Client.init` refuses a client that supplies both an `authProvider` and a custom chain — `CustomAuthenticationProvider` wraps `graphAuth.getAuthHandler()` to bridge the two.
+
+**Installation ID.** `ClientTelemetryIdMiddleware` sends a random per-installation GUID in `SPE-Client-Telemetry-Id` on Graph `/storage/fileStorage` and `/drives` requests, so usage can be counted per installation. It identifies neither the user nor the tenant, is sent only while VS Code telemetry is enabled, is removed when a request is redirected away from Graph, and is redacted from the network drawer and HAR exports. Build every Graph client with `createGraphMiddlewareChain()` so new clients pick it up.
 
 The `getAuthHandler()` method returns a callback that VS Code calls every time the Graph SDK needs a token. It silently retrieves a cached token or prompts for re-auth if needed.
 

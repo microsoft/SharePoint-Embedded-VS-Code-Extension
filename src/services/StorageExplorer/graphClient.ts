@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { clientId } from '../../client';
 import { AuthenticationState } from '../AuthenticationState';
 import { VSCodeAuthProvider } from '../Auth';
+import { createGraphMiddlewareChain } from '../Graph/graphMiddleware';
 import { NetworkLoggingMiddleware, NetworkLogger } from './NetworkLoggingMiddleware';
 
 const STORAGE_EXPLORER_SCOPES = [
@@ -76,7 +77,7 @@ export function createGraphClient(onNetworkRequest: NetworkLogger, allowInteract
     return Graph.Client.initWithMiddleware({
         middleware: [
             new NetworkLoggingMiddleware(onNetworkRequest),
-            ...Graph.MiddlewareFactory.getDefaultMiddlewareChain(authenticationProvider),
+            ...createGraphMiddlewareChain(authenticationProvider),
         ],
     });
 }

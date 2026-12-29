@@ -7,7 +7,7 @@ import TelemetryReporter from '@vscode/extension-telemetry';
 import { telemetryKey } from '../client';
 import { createHash, randomUUID } from 'crypto';
 import { TelemetryEvent, TelemetryErrorEvent } from '../models/telemetry/telemetry';
-import { StorageProvider } from './StorageProvider';
+import { getInstallationId } from './installationId';
 import { AuthenticationState } from './AuthenticationState';
 
 export class TelemetryProvider {
@@ -22,18 +22,8 @@ export class TelemetryProvider {
         this._sessionStartTime = Date.now();
     }
 
-    public getTelemetryInstallationId(): string {
-        const storageKey = 'SharePointEmbeddedTelemetryInstallationId';
-        let installationId: string = StorageProvider.get().global.getValue(storageKey);
-        if (!installationId) {
-            installationId = randomUUID();
-            StorageProvider.get().global.setValue(storageKey, installationId);
-        }
-        return installationId;
-    }
-
     public async send(ev: TelemetryEvent): Promise<void> {
-        ev.addProperty("installationId", this.getTelemetryInstallationId());
+        ev.addProperty("installationId", getInstallationId());
         const account = AuthenticationState.getCurrentAccountSync();
         if (account) {
             // Hash the UPN and tenant ID (both EUII) before sending so the raw

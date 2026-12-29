@@ -9,6 +9,7 @@ import * as Graph from '@microsoft/microsoft-graph-client';
 import { ContainerType, ContainerTypeRegistration, ContainerTypeRegistrationCreate } from '../../models/schemas';
 import { ContainerTypeTreeItem } from '../../views/treeview/development/ContainerTypeTreeItem';
 import { GraphProvider } from '../../services/Graph/GraphProvider';
+import { createGraphMiddlewareChain } from '../../services/Graph/graphMiddleware';
 import { ContainerTypeRegistrationService } from '../../services/Graph/ContainerTypeRegistrationService';
 import { AppAuthProviderFactory } from '../../services/Auth/AppAuthProviderFactory';
 import { AuthenticationState } from '../../services/AuthenticationState';
@@ -619,8 +620,10 @@ export class RegisterOnLocalTenant extends Command {
             console.log('[RegisterOnLocalTenant] Token obtained successfully');
 
             // Create Graph client with owning app auth
-            const owningAppClient = Graph.Client.init({
-                authProvider: appAuthProvider.getAuthHandler()
+            const owningAppClient = Graph.Client.initWithMiddleware({
+                middleware: createGraphMiddlewareChain(
+                    new Graph.CustomAuthenticationProvider(appAuthProvider.getAuthHandler())
+                )
             });
 
             const registrationService = new ContainerTypeRegistrationService(owningAppClient);
